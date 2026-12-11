@@ -1,12 +1,21 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { Tag } from "@/features/tags/model/tags";
 import {
   MAX_TAG_NAME_LENGTH,
   MAX_TAGS_PER_MEMO,
   normalizeTagNames,
 } from "@/features/tags/model/tags";
+
+const optionClassName =
+  "btn btn-ghost btn-sm h-auto min-h-8 shrink-0 justify-start whitespace-normal wrap-anywhere text-start";
 
 export const TagInput = ({
   availableTags,
@@ -43,6 +52,7 @@ export const TagInput = ({
   const [error, setError] = useState<string>();
   const [isFocused, setIsFocused] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const anchorRef = useRef<HTMLDivElement>(null);
   const suggestionsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -104,14 +114,57 @@ export const TagInput = ({
   const isOpen =
     isFocused && selected.length < MAX_TAGS_PER_MEMO && hasSuggestions;
 
-  useEffect(() => {
-    if (compact && isOpen) suggestionsRef.current?.showPopover?.();
+  useLayoutEffect(() => {
+    const anchor = anchorRef.current;
+    const suggestions = suggestionsRef.current;
+    if (!compact || !isOpen || !anchor || !suggestions?.showPopover) return;
+
+    suggestions.showPopover();
+    const maxHeight = Number.parseFloat(
+      getComputedStyle(suggestions).maxHeight,
+    );
+    const viewport = window.visualViewport;
+    const positionSuggestions = () => {
+      const { top, bottom } = anchor.getBoundingClientRect();
+      const viewportTop = viewport?.offsetTop ?? 0;
+      const viewportBottom =
+        viewportTop + (viewport?.height ?? window.innerHeight);
+      const spaceAbove = Math.max(0, top - viewportTop);
+      const spaceBelow = Math.max(0, viewportBottom - bottom);
+      const borderHeight = suggestions.offsetHeight - suggestions.clientHeight;
+      const preferredHeight = Math.min(
+        suggestions.scrollHeight + borderHeight,
+        maxHeight,
+      );
+      const openAbove = spaceBelow < preferredHeight && spaceAbove > spaceBelow;
+      const availableHeight = openAbove ? spaceAbove : spaceBelow;
+      suggestions.style.positionArea = openAbove
+        ? "block-start span-inline-end"
+        : "block-end span-inline-end";
+      suggestions.style.maxHeight = `${Math.min(maxHeight, availableHeight)}px`;
+    };
+    positionSuggestions();
+    const observer = new ResizeObserver(positionSuggestions);
+    observer.observe(anchor);
+    observer.observe(suggestions);
+    window.addEventListener("resize", positionSuggestions);
+    window.addEventListener("scroll", positionSuggestions, true);
+    viewport?.addEventListener("resize", positionSuggestions);
+    viewport?.addEventListener("scroll", positionSuggestions);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", positionSuggestions);
+      window.removeEventListener("scroll", positionSuggestions, true);
+      viewport?.removeEventListener("resize", positionSuggestions);
+      viewport?.removeEventListener("scroll", positionSuggestions);
+    };
   }, [compact, isOpen]);
 
   return (
     <div className="flex flex-col gap-2">
       <div
         className="relative"
+        ref={anchorRef}
         style={compact ? { anchorName: `--${inputId}-anchor` } : undefined}
       >
         <div className="input h-auto min-h-10 w-full flex-wrap gap-2 p-2">
@@ -184,7 +237,7 @@ export const TagInput = ({
         </div>
         {isOpen && (
           <div
-            className={`menu ${compact ? "m-0" : "absolute inset-x-0 top-full z-10 mt-1"} rounded-box border-base-300 bg-base-100 max-h-60 overflow-y-auto border p-1 shadow-sm`}
+            className={`${compact ? "m-0" : "absolute inset-x-0 top-full z-10 mt-1"} rounded-box border-base-300 bg-base-100 flex max-h-60 flex-col overflow-x-hidden overflow-y-auto border p-1 shadow-sm`}
             id={`${inputId}-suggestions`}
             onBlur={(event) => {
               const next = event.relatedTarget;
@@ -205,8 +258,7 @@ export const TagInput = ({
                     positionAnchor: `--${inputId}-anchor`,
                     inset: "auto",
                     positionArea: "block-end span-inline-end",
-                    positionTryFallbacks: "flip-block, flip-inline",
-                    maxHeight: "min(15rem, 100%)",
+                    positionTryFallbacks: "flip-inline",
                     width: "anchor-size(width)",
                   }
                 : undefined
@@ -214,7 +266,7 @@ export const TagInput = ({
           >
             {canCreateFreeform && (
               <button
-                className="btn btn-ghost btn-sm justify-start"
+                className={optionClassName}
                 onClick={(event) => {
                   event.stopPropagation();
                   addTag(freeformName);
@@ -229,7 +281,7 @@ export const TagInput = ({
             )}
             {(query ? candidates.slice(0, 8) : candidates).map((tag) => (
               <button
-                className="btn btn-ghost btn-sm justify-start"
+                className={optionClassName}
                 key={tag.id}
                 onClick={(event) => {
                   event.stopPropagation();

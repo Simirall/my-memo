@@ -1,6 +1,9 @@
+"use client";
+
 import gearIcon from "@phosphor-icons/core/assets/regular/gear.svg?raw";
 import usersThreeIcon from "@phosphor-icons/core/assets/regular/users-three.svg?raw";
 import type { User } from "better-auth";
+import { useRef } from "react";
 import { AppLink } from "@/components/app-link";
 import { LogoutButton } from "../islands/$logout";
 import { ThemeSelector } from "../islands/$theme-selector";
@@ -13,6 +16,8 @@ export const Header = ({
   user: (Pick<User, "name" | "image"> & { role?: string }) | null;
 }) => {
   const userRole = user ? (user as { role?: string }).role : undefined;
+  const menu = useRef<HTMLUListElement>(null);
+  const closeMenu = () => menu.current?.hidePopover();
 
   return (
     <header className="navbar bg-base-200 sticky top-0 z-20 shadow-sm">
@@ -46,6 +51,7 @@ export const Header = ({
               className="dropdown dropdown-end menu rounded-box bg-base-300 mt-3 w-52 flex-col items-stretch space-y-2 p-2 shadow-lg"
               id="user-menu"
               popover="auto"
+              ref={menu}
               style={{ positionAnchor: "--user-menu-anchor" }}
               tabIndex={-1}
             >
@@ -53,6 +59,7 @@ export const Header = ({
                 <AppLink
                   className="flex min-h-12 w-full items-center justify-start gap-2 px-4 text-base"
                   href="/settings/account"
+                  onClick={closeMenu}
                 >
                   <PhosphorIcon
                     className="inline-flex shrink-0 [&_svg]:size-5"
@@ -66,6 +73,7 @@ export const Header = ({
                   <AppLink
                     className="flex min-h-12 w-full items-center justify-start gap-2 px-4 text-base"
                     href="/admin/users"
+                    onClick={closeMenu}
                   >
                     <PhosphorIcon
                       className="inline-flex shrink-0 [&_svg]:size-5"
