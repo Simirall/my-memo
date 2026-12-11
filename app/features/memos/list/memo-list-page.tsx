@@ -38,7 +38,7 @@ export function MemoListPage({
           {notice}
         </div>
       )}
-      <div className="sticky top-20 z-10 w-full">
+      <div className="sticky top-20 z-10 w-full" id="memo-category-bar">
         <CategoryTabs
           activeCategoryId={activeCategoryId}
           categories={categories}

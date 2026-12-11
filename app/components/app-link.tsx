@@ -4,7 +4,10 @@ import type { AnchorHTMLAttributes } from "react";
 import { Link } from "waku/router/client";
 import { useNavigationConfirmation } from "./navigation";
 
-export function AppLink(props: AnchorHTMLAttributes<HTMLAnchorElement>) {
+export function AppLink({
+  scroll,
+  ...props
+}: AnchorHTMLAttributes<HTMLAnchorElement> & { scroll?: boolean }) {
   const confirmNavigation = useNavigationConfirmation();
   const { href, ...rest } = props;
   if (
@@ -35,6 +38,7 @@ export function AppLink(props: AnchorHTMLAttributes<HTMLAnchorElement>) {
           return;
         if (confirmNavigation?.() === false) event.preventDefault();
       }}
+      scroll={scroll}
       to={href as Extract<Parameters<typeof Link>[0]["to"], string>}
     >
       {props.children}

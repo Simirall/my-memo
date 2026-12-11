@@ -1,12 +1,10 @@
 // deno-fmt-ignore-file
-// biome-ignore format: generated types do not need formatting
+// biome-ignore-all format: generated types do not need formatting
 // prettier-ignore
 import type { PathsForPages, GetConfigResponse, SearchCodecsForPages } from 'waku/router';
 
 // prettier-ignore
 import type { getConfig as File_404_getConfig } from './pages/404';
-// prettier-ignore
-import type { getConfig as File_Root_getConfig } from './pages/_root';
 // prettier-ignore
 import type { getConfig as File_AdminUsersIndex_getConfig } from './pages/admin/users/index';
 // prettier-ignore
@@ -43,11 +41,14 @@ import type { getConfig as File_ShareConsumeIndex_getConfig } from './pages/shar
 import type { getConfig as File_ShareIndex_getConfig } from './pages/share/index';
 // prettier-ignore
 import type { getConfig as File_TermsIndex_getConfig } from './pages/terms/index';
+// prettier-ignore
+import type { getConfig as File_Layout_getConfig } from './pages/_layout';
+// prettier-ignore
+import type { getConfig as File_SettingsLayout_getConfig } from './pages/settings/_layout';
 
 // prettier-ignore
 type Page =
 | ({ path: '/404' } & GetConfigResponse<typeof File_404_getConfig>)
-| ({ path: '/_root' } & GetConfigResponse<typeof File_Root_getConfig>)
 | ({ path: '/admin/users' } & GetConfigResponse<typeof File_AdminUsersIndex_getConfig>)
 | ({ path: '/categories/[id]' } & GetConfigResponse<typeof File_CategoriesIdIndex_getConfig>)
 | ({ path: '/' } & GetConfigResponse<typeof File_Index_getConfig>)
@@ -69,8 +70,8 @@ type Page =
 
 // prettier-ignore
 type Layout =
-| { path: '/' }
-| { path: '/settings' };
+| ({ path: '/' } & Awaited<ReturnType<typeof File_Layout_getConfig>>)
+| ({ path: '/settings' } & Awaited<ReturnType<typeof File_SettingsLayout_getConfig>>);
 
 // prettier-ignore
 declare module 'waku/router' {

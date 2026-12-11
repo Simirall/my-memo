@@ -32,6 +32,7 @@ export const MemoPagination = ({
             aria-label="前のページ"
             className="btn join-item"
             href={pageUrl(pathname, query, query.page - 1)}
+            scroll
           >
             前へ
           </AppLink>
@@ -45,6 +46,7 @@ export const MemoPagination = ({
           aria-label="1ページ目"
           className={`btn join-item ${query.page === 1 ? "btn-soft btn-primary" : ""}`}
           href={pageUrl(pathname, query, 1)}
+          scroll
         >
           1
         </AppLink>
@@ -59,6 +61,7 @@ export const MemoPagination = ({
             className="btn join-item"
             href={pageUrl(pathname, query, page)}
             key={page}
+            scroll
           >
             {page}
           </AppLink>
@@ -69,6 +72,7 @@ export const MemoPagination = ({
             aria-label={`${query.page}ページ目`}
             className="btn btn-soft btn-primary join-item"
             href={pageUrl(pathname, query, query.page)}
+            scroll
           >
             {query.page}
           </AppLink>
@@ -78,6 +82,7 @@ export const MemoPagination = ({
             aria-label={`${query.page + 1}ページ目`}
             className="btn join-item"
             href={pageUrl(pathname, query, query.page + 1)}
+            scroll
           >
             {query.page + 1}
           </AppLink>
@@ -97,6 +102,7 @@ export const MemoPagination = ({
             aria-label="次のページ"
             className="btn join-item"
             href={pageUrl(pathname, query, query.page + 1)}
+            scroll
           >
             次へ
           </AppLink>

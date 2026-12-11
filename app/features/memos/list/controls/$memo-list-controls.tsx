@@ -1,10 +1,67 @@
 "use client";
+import { type SyntheticEvent, useEffect, useRef } from "react";
 import { AppLink } from "@/components/app-link";
 import { useAppRouter } from "@/components/navigation";
 
 import type { MemoListQuery } from "@/features/memos/list/query/memo-list-query";
 import type { Tag } from "@/features/tags/model/tags";
 import { MEMO_LIST_CONTROLS_OPEN_COOKIE } from "./memo-list-controls-state";
+
+function positionPicker(select: HTMLSelectElement) {
+  const categoryBar = document.getElementById("memo-category-bar");
+  if (!CSS.supports("appearance", "base-select") || !categoryBar) return;
+
+  const viewport = window.visualViewport;
+  const viewportTop = viewport?.offsetTop ?? 0;
+  const viewportLeft = viewport?.offsetLeft ?? 0;
+  const viewportWidth = viewport?.width ?? document.documentElement.clientWidth;
+  const viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight);
+  const safeTop =
+    Math.max(viewportTop, categoryBar.getBoundingClientRect().bottom) + 4;
+  const safeBottom = Math.max(safeTop, viewportBottom - 4);
+  const { top, bottom, left, width } = select.getBoundingClientRect();
+  const rem = Number.parseFloat(
+    getComputedStyle(document.documentElement).fontSize,
+  );
+  const rowHeight =
+    select.options[0]?.getBoundingClientRect().height || 2.25 * rem;
+  const preferredHeight = Math.min(
+    rowHeight * select.options.length + 1.25 * rem,
+    24 * rem,
+    window.innerHeight * 0.7,
+    safeBottom - safeTop,
+  );
+  const below = Math.max(safeTop, bottom + 4);
+  const above = Math.min(safeBottom, top - 4);
+  const openAbove =
+    below + preferredHeight > safeBottom && above - safeTop >= preferredHeight;
+  const pickerTop = openAbove
+    ? above - preferredHeight
+    : Math.min(below, safeBottom - preferredHeight);
+  const pickerBottom = openAbove ? above : safeBottom;
+  const pickerWidth = Math.min(width, viewportWidth);
+  const pickerLeft = Math.max(
+    viewportLeft,
+    Math.min(left, viewportLeft + viewportWidth - pickerWidth),
+  );
+  select.style.setProperty("--memo-picker-top", `${pickerTop}px`);
+  select.style.setProperty(
+    "--memo-picker-bottom",
+    `${window.innerHeight - pickerBottom}px`,
+  );
+  select.style.setProperty("--memo-picker-align", openAbove ? "end" : "start");
+  select.style.setProperty("--memo-picker-height", `${preferredHeight}px`);
+  select.style.setProperty("--memo-picker-left", `${pickerLeft}px`);
+  select.style.setProperty("--memo-picker-width", `${pickerWidth}px`);
+  select.dataset.pickerPositioned = "";
+}
+
+function preparePicker(event: SyntheticEvent) {
+  if (event.target instanceof Element) {
+    const select = event.target.closest("select");
+    if (select) positionPicker(select);
+  }
+}
 
 export default function MemoListControls({
   action,
@@ -18,6 +75,25 @@ export default function MemoListControls({
   tags: ReadonlyArray<Tag>;
 }) {
   const router = useAppRouter();
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (!CSS.supports("selector(select:open)")) return;
+    const updateOpenPicker = () => {
+      const select = detailsRef.current?.querySelector("select:open");
+      if (select instanceof HTMLSelectElement) positionPicker(select);
+    };
+    const viewport = window.visualViewport;
+    window.addEventListener("scroll", updateOpenPicker);
+    window.addEventListener("resize", updateOpenPicker);
+    viewport?.addEventListener("scroll", updateOpenPicker);
+    viewport?.addEventListener("resize", updateOpenPicker);
+    return () => {
+      window.removeEventListener("scroll", updateOpenPicker);
+      window.removeEventListener("resize", updateOpenPicker);
+      viewport?.removeEventListener("scroll", updateOpenPicker);
+      viewport?.removeEventListener("resize", updateOpenPicker);
+    };
+  }, []);
   const persistOpenState = (
     event: React.SyntheticEvent<HTMLDetailsElement>,
   ) => {
@@ -47,15 +123,23 @@ export default function MemoListControls({
 
   return (
     <details
-      className="collapse-arrow rounded-box bg-base-200 collapse"
+      className="memo-list-controls collapse-arrow rounded-box bg-base-200 collapse"
       onToggle={persistOpenState}
       open={initialOpen}
+      ref={detailsRef}
     >
       <summary className="collapse-title py-2 font-semibold">
         並べ替え・絞り込み
       </summary>
       <div className="collapse-content">
-        <form action={action} className="w-full" method="get">
+        <form
+          action={action}
+          className="w-full"
+          method="get"
+          onFocusCapture={preparePicker}
+          onKeyDownCapture={preparePicker}
+          onPointerDownCapture={preparePicker}
+        >
           <fieldset className="fieldset">
             <div className="flex flex-wrap items-end gap-3">
               <label className="fieldset min-w-36 flex-1" htmlFor="memo-sort">

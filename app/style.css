@@ -44,6 +44,23 @@
 }
 
 @supports (appearance: base-select) {
+  .memo-list-controls select[data-picker-positioned]::picker(select) {
+    inset: var(--memo-picker-top) auto var(--memo-picker-bottom)
+      var(--memo-picker-left);
+    align-self: var(--memo-picker-align);
+    inline-size: var(--memo-picker-width);
+    block-size: max-content;
+    max-block-size: var(--memo-picker-height);
+    margin: 0;
+    position-area: none;
+    /* 明示した座標に、セレクトのスクロール移動量を重ねない。 */
+    position-anchor: --no-memo-picker-anchor;
+    position-try-fallbacks: none;
+    translate: none;
+  }
+}
+
+@supports (appearance: base-select) {
   .category-select,
   .category-select::picker(select) {
     appearance: base-select;

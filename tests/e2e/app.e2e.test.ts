@@ -91,6 +91,157 @@ test.afterEach(async ({ server }, testInfo) => {
 
 test.setTimeout(60_000);
 
+test("メモ一覧のページ番号を切り替えると先頭に戻る", async ({
+  env,
+  page,
+  appUrl,
+}) => {
+  await env.MY_MEMO_D1.prepare(
+    `WITH RECURSIVE pages(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM pages WHERE n < 45)
+     INSERT INTO memos (id,user_id,title) SELECT 'memo-' || n,'owner','メモ ' || n FROM pages`,
+  ).run();
+  await page.goto(appUrl);
+  const pagination = page.getByRole("navigation", { name: "メモ一覧のページ" });
+  const scrollY = () => page.evaluate(() => window.scrollY);
+  const next = pagination.getByRole("link", { name: "次のページ" });
+  await next.scrollIntoViewIfNeeded();
+  expect(await scrollY()).toBeGreaterThan(0);
+  await next.click();
+  await expect(page).toHaveURL(`${appUrl}/?page=2`);
+  await expect.poll(scrollY).toBe(0);
+
+  const previous = pagination.getByRole("link", { name: "前のページ" });
+  await previous.scrollIntoViewIfNeeded();
+  expect(await scrollY()).toBeGreaterThan(0);
+  await previous.click();
+  await expect(page).toHaveURL(`${appUrl}/`);
+  await expect.poll(scrollY).toBe(0);
+});
+
+test("アカウントメニューから設定へ移動するとメニューを閉じる", async ({
+  page,
+  appUrl,
+}) => {
+  await page.goto(appUrl);
+  await page.getByRole("button", { name: "ユーザーメニューを開く" }).click();
+  const settings = page.getByRole("link", { name: "設定", exact: true });
+  await settings.click();
+  await expect(
+    page.getByRole("heading", { name: "アカウント", exact: true }),
+  ).toBeVisible();
+  await expect(settings).toBeHidden();
+});
+
+test("メモ一覧の絞り込み候補がカテゴリーのタブを覆わない", async ({
+  env,
+  page,
+  appUrl,
+}) => {
+  await env.MY_MEMO_D1.prepare(
+    `WITH RECURSIVE pages(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM pages WHERE n < 12)
+     INSERT INTO memos (id,user_id,title) SELECT 'memo-' || n,'owner','メモ ' || n FROM pages`,
+  ).run();
+  await page.setViewportSize({
+    width: page.viewportSize()?.width ?? 800,
+    height: 440,
+  });
+  await page.goto(appUrl);
+  await page.getByText("並べ替え・絞り込み").click();
+  const select = page.getByRole("combobox", { name: "種類" });
+  const tabs = page.getByRole("navigation", { name: "メモのカテゴリー" });
+  await select.evaluate(async (element) => {
+    const animations =
+      element.closest("details")?.getAnimations({ subtree: true }) ?? [];
+    await Promise.allSettled(animations.map((animation) => animation.finished));
+  });
+  await expect
+    .poll(() =>
+      select.evaluate(async (element) => {
+        window.scrollBy(0, element.getBoundingClientRect().top - 165);
+        await new Promise(requestAnimationFrame);
+        return Math.abs(element.getBoundingClientRect().top - 165);
+      }),
+    )
+    .toBeLessThan(2);
+  await select.click();
+  const option = select.getByRole("option", { name: "通常メモ", exact: true });
+  await expect(option).toBeVisible();
+  const firstOption = select.getByRole("option", {
+    name: "指定なし",
+    exact: true,
+  });
+  const selectBounds = await select.boundingBox();
+  const optionBounds = await firstOption.boundingBox();
+  if (!selectBounds || !optionBounds)
+    throw new Error("絞り込み欄と選択肢が表示されていません。");
+  expect(optionBounds.x).toBeGreaterThanOrEqual(selectBounds.x);
+  expect(optionBounds.x + optionBounds.width).toBeLessThanOrEqual(
+    selectBounds.x + selectBounds.width + 1,
+  );
+  expect(optionBounds.y - selectBounds.y - selectBounds.height).toBeLessThan(
+    32,
+  );
+  expect(optionBounds.y).toBeGreaterThanOrEqual(
+    selectBounds.y + selectBounds.height,
+  );
+  const tabBounds = await tabs.boundingBox();
+  if (!tabBounds) throw new Error("カテゴリーのタブが表示されていません。");
+  await expect
+    .poll(async () => (await firstOption.boundingBox())?.y ?? -1)
+    .toBeGreaterThanOrEqual(tabBounds.y + tabBounds.height);
+  await select.evaluate((element, categoryTop) => {
+    window.scrollBy(0, element.getBoundingClientRect().top - categoryTop + 36);
+  }, tabBounds.y);
+  await expect
+    .poll(
+      async () => (await select.boundingBox())?.y ?? Number.POSITIVE_INFINITY,
+    )
+    .toBeLessThan(tabBounds.y);
+  await expect
+    .poll(async () => (await firstOption.boundingBox())?.y ?? -1)
+    .toBeGreaterThanOrEqual(tabBounds.y + tabBounds.height);
+  await expect
+    .poll(
+      async () =>
+        (await firstOption.boundingBox())?.y ?? Number.POSITIVE_INFINITY,
+    )
+    .toBeLessThan(tabBounds.y + tabBounds.height + 32);
+  const categoryReceivesPointer = await tabs.evaluate(
+    (element, x) => {
+      const { top, height } = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(x, top + height / 2));
+    },
+    selectBounds.x + selectBounds.width / 2,
+  );
+  expect(categoryReceivesPointer).toBe(true);
+  await option.click();
+  await expect(page).toHaveURL(`${appUrl}/?type=normal`);
+});
+
+test("画面下の添付ファイル絞り込みでも複数の候補を表示して選べる", async ({
+  page,
+  appUrl,
+}) => {
+  await page.goto(appUrl);
+  await page.getByText("並べ替え・絞り込み").click();
+  const select = page.getByRole("combobox", { name: "添付ファイル" });
+  const bounds = await select.boundingBox();
+  if (!bounds) throw new Error("絞り込み欄が表示されていません。");
+  await page.setViewportSize({
+    width: page.viewportSize()?.width ?? 800,
+    height: Math.ceil(bounds.y + bounds.height + 45),
+  });
+  await select.click();
+  await expect(
+    select.getByRole("option", { name: "指定なし", exact: true }),
+  ).toBeInViewport({ ratio: 0.99 });
+  await expect(
+    select.getByRole("option", { name: "あり", exact: true }),
+  ).toBeInViewport({ ratio: 0.99 });
+  await select.getByRole("option", { name: "なし", exact: true }).click();
+  await expect(page).toHaveURL(`${appUrl}/?attachment=without`);
+});
+
 test("SSRとRSCの所有者分離を維持し、nonce付きCSPで内部遷移できる", async ({
   env,
   page,
@@ -518,23 +669,53 @@ test("一括入力のタグ候補は狭い画面でも全候補を選択でき�
     );
   }
   await env.MY_MEMO_D1.batch(statements);
-  await page.setViewportSize({
-    width: page.viewportSize()?.width ?? 1059,
-    height: 400,
-  });
+  const width = page.viewportSize()?.width ?? 1059;
+  await page.setViewportSize({ width, height: 700 });
   await page.goto(`${appUrl}/memos/create/bulk`);
+  const firstInput = page.getByRole("combobox", { name: "タグ", exact: true });
+  const menu = page.getByRole("listbox");
+  await firstInput.click();
+  await expect(menu).toBeVisible();
+  const firstInputBounds = await firstInput.boundingBox();
+  if (!firstInputBounds) throw new Error("タグ入力が表示されていません。");
+  await expect
+    .poll(async () => (await menu.boundingBox())?.y ?? -1)
+    .toBeGreaterThanOrEqual(firstInputBounds.y + firstInputBounds.height);
+  await firstInput.blur();
+  await expect(menu).toBeHidden();
+
+  await page.setViewportSize({ width, height: 400 });
   for (let index = 1; index < 10; index++)
     await page.getByRole("button", { name: "行を追加", exact: true }).click();
-  const lastRow = page.getByRole("row", { name: "メモ10", exact: true });
-  await lastRow.getByRole("combobox", { name: "タグ", exact: true }).click();
-  const menu = page.getByRole("listbox");
+  const lowerRow = page.getByRole("row", { name: "メモ8", exact: true });
+  const input = lowerRow.getByRole("combobox", { name: "タグ", exact: true });
+  await input.evaluate((element) => {
+    window.scrollBy(
+      0,
+      element.getBoundingClientRect().bottom - innerHeight + 144,
+    );
+  });
+  await input.click();
   await expect(menu).toBeVisible();
   const bounds = await menu.boundingBox();
-  expect(bounds?.y).toBeGreaterThanOrEqual(0);
-  expect((bounds?.y ?? 0) + (bounds?.height ?? 0)).toBeLessThanOrEqual(400);
+  const inputBounds = await input.boundingBox();
+  if (!bounds || !inputBounds)
+    throw new Error("タグ入力と候補が表示されていません。");
+  expect(bounds.y).toBeGreaterThanOrEqual(0);
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(inputBounds.y);
+  const first = await menu
+    .getByRole("option", { name: "#候補0", exact: true })
+    .boundingBox();
+  const second = await menu
+    .getByRole("option", { name: "#候補1", exact: true })
+    .boundingBox();
+  if (!first || !second) throw new Error("タグ候補が表示されていません。");
+  expect(second.x).toBeCloseTo(first.x);
+  expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
+  expect(bounds.height).toBeGreaterThanOrEqual(144);
   await page.getByRole("option", { name: "#候補9", exact: true }).click();
   await expect(
-    lastRow.getByRole("button", { name: "候補9を外す", exact: true }),
+    lowerRow.getByRole("button", { name: "候補9を外す", exact: true }),
   ).toBeVisible();
 });
 
