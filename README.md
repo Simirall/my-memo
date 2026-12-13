@@ -27,7 +27,10 @@ pnpm run dev
 
 ## 検証
 
+`mise install` で jactionlint を含む開発ツールを準備します。
+
 ```powershell
+pnpm run actionlint
 pnpm run test:all
 pnpm run build
 pnpm run knip

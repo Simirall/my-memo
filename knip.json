@@ -22,7 +22,6 @@
     "scripts/**/*.{js,mjs,ts}",
     "public/**/*.js"
   ],
-  "ignoreDependencies": ["cloudflare"],
-  "ignoreBinaries": ["actionlint", "gh"],
+  "ignoreBinaries": ["jactionlint"],
   "tags": ["-lintignore"]
 }

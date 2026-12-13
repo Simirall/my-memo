@@ -16,7 +16,7 @@ type AttachmentRejectionReason =
   | "quota"
   | "dimensions";
 
-export type AttachmentRejection = {
+type AttachmentRejection = {
   file: File;
   reason: AttachmentRejectionReason;
 };

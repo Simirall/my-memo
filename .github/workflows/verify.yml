@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# 同じ PR の古い検証だけを中止し、main のデプロイや手動実行は継続する。
+concurrency:
+  group: verify-caller-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   verify:
     name: verify

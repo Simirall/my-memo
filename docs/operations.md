@@ -39,8 +39,8 @@ DependabotによるActionのバージョン更新では、対応するlockfile�
 
 ### 更新の確認と待機期間
 
-`.github/dependabot.yml`はnpmとGitHub Actionsの更新を毎日06:00（JST）に確認します。
-通常の更新は公開後3日待ってPRを作成します。
+`.github/dependabot.yml`はnpmとGitHub Actionsの更新を毎週日曜21:00（JST）に確認します。
+通常の更新は公開後7日待ってPRを作成します。
 セキュリティ更新には、この待機期間を適用しません。[^dependabot-cooldown]
 
 `pnpm-workspace.yaml`の`minimumReleaseAge: 4320`は直接依存と間接依存を含めて公開後3日未満のインストールを拒否します。
@@ -50,7 +50,8 @@ Dependabotの待機期間では防げないセキュリティ更新や間接依�
 ### 検証とマージ
 
 `.github/workflows/dependabot-auto-merge.yml`は、Dependabot PRの`Verify`が成功したときに自動マージを試みます。
-対象はmain向けの非draft PRで、同じリポジトリ内のブランチに限ります。
+自動起動は同じリポジトリの`dependabot/`で始まるブランチに限定します。
+マージ処理はPR作成者がDependabotで、main向けの非draft PRであることを確認します。
 検証したコミットのSHAと現在のPRのhead SHAが一致することを確認してから、squash mergeします。
 必須チェックと署名要件はGitHubのRulesetで維持します。
 
