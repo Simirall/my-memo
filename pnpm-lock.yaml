@@ -181,7 +181,14 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+catalogs:
+  default:
+    hono:
+      specifier: ^5.0.1
+      version: 5.0.1
+
 overrides:
+  waku@1.0.0-rc.6>hono: ^5.0.1
   '@esbuild-kit/core-utils@3.3.2>esbuild': 0.25.12
 
 patchedDependencies:
@@ -193,7 +200,7 @@ importers:
     dependencies:
       '@hono/zod-validator':
         specifier: ^0.9.1
-        version: 0.9.1(hono@4.13.24)(zod@4.6.7)
+        version: 0.9.1(hono@5.0.1)(zod@4.6.7)
       '@phosphor-icons/core':
         specifier: 2.1.1
         version: 2.1.1
@@ -213,8 +220,8 @@ importers:
         specifier: ^0.8.3
         version: 0.8.3(drizzle-orm@0.45.4(@cloudflare/workers-types@5.20261207.1)(kysely@0.29.9))(zod@4.6.7)
       hono:
-        specifier: ^4.13.24
-        version: 4.13.24
+        specifier: 'catalog:'
+        version: 5.0.1
       markdown-it:
         specifier: ^15.0.3
         version: 15.0.3
@@ -2133,9 +2140,9 @@ packages:
     resolution: {integrity: sha512-EykJT/Q1KjTWctppgIAgfSO0tKVuZUjhgMr17kqTumMl6Afv3EISleU7qZUzoXDFTAHTDC4NOoG/ZxU3EvlMPQ==}
     engines: {node: '>=8'}
 
-  hono@4.13.24:
-    resolution: {integrity: sha512-p981GJXImXdtToFBi2P9SiopUeDDqGiFYj/J29F0bNw9QiiTS/pyU5MwA2VhJCOdg0BD9rCamVrxVSv23PxPeg==}
-    engines: {node: '>=16.9.0'}
+  hono@5.0.1:
+    resolution: {integrity: sha512-siurwv4W+0FS3eK2HSrvq01HB3HPC4dQCKtjiKVArZfCFgZldKjAqjrSJwjGTFY3oDjOrholT29hcV/VzMiiWw==}
+    engines: {node: '>=22.12.0'}
 
   jest-worker@27.5.1:
     resolution: {integrity: sha512-7vuh85V5cdDofPyxn58nrPjBktZo0u9x1g8WtjQol+jZDaE+fhN+cIvTj11GndBnMnyfrUOG1sZQxCdjKh+DKg==}
@@ -3136,13 +3143,13 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@hono/node-server@2.1.11(hono@4.13.24)':
+  '@hono/node-server@2.1.11(hono@5.0.1)':
     dependencies:
-      hono: 4.13.24
+      hono: 5.0.1
 
-  '@hono/zod-validator@0.9.1(hono@4.13.24)(zod@4.6.7)':
+  '@hono/zod-validator@0.9.1(hono@5.0.1)(zod@4.6.7)':
     dependencies:
-      hono: 4.13.24
+      hono: 5.0.1
       zod: 4.6.7
 
   '@img/colour@1.1.0': {}
@@ -4069,7 +4076,7 @@ snapshots:
 
   has-flag@4.0.0: {}
 
-  hono@4.13.24: {}
+  hono@5.0.1: {}
 
   jest-worker@27.5.1:
     dependencies:
@@ -4544,11 +4551,11 @@ snapshots:
 
   waku@1.0.0-rc.6(patch_hash=b8eb6799e56f379af5ac360f9bf22fde0ebe14a6e94d7dd17297e148f3eaea8d)(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.111.1(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@26.6.11))))(react@19.3.1)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1):
     dependencies:
-      '@hono/node-server': 2.1.11(hono@4.13.24)
+      '@hono/node-server': 2.1.11(hono@5.0.1)
       '@vitejs/plugin-react': 6.1.2(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
       '@vitejs/plugin-rsc': 0.5.41(react-dom@19.3.1(react@19.3.1))(react-server-dom-webpack@19.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.111.1(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@26.6.11))))(react@19.3.1)(vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
       dotenv: 18.0.10
-      hono: 4.13.24
+      hono: 5.0.1
       magic-string: 1.4.5
       picocolors: 1.1.1
       react: 19.3.1
