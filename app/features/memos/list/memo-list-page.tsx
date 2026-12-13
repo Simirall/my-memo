@@ -90,7 +90,6 @@ export function MemoListPage({
         key={`${path}?${queryString ?? ""}`}
         listPath={path}
         query={query}
-        suggestedTags={usedTags}
         tagSuggestions={tagSuggestions}
       />
       <ActionFab categoryId={category?.id} />

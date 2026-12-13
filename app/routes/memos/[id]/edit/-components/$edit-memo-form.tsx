@@ -556,14 +556,11 @@ export default function EditMemoForm({
         </label>
         <TagInput
           availableTags={availableTags}
+          categoryId={categoryId}
           initialTags={tags}
           inputId="edit-memo-tags"
           onTagsChange={setTags}
-          suggestedTags={
-            categoryId
-              ? (tagSuggestions.byCategory[categoryId] ?? [])
-              : tagSuggestions.all
-          }
+          tagSuggestions={tagSuggestions}
           value={tags}
         />
       </fieldset>
