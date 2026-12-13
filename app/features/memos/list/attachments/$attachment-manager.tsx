@@ -3,15 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppLink } from "@/components/app-link";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { selectAttachments } from "@/features/attachments/client/attachment-selection";
 import {
   getAttachmentUploadBody,
   type PendingAttachmentUpload,
-  prepareAttachmentUpload,
 } from "@/features/attachments/client/attachment-upload-client";
 import {
   formatAttachmentSize,
   getAttachmentPreviewKind,
-  MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS_PER_MEMO,
 } from "@/features/attachments/model/attachment-constants";
 import type { memoAttachmentsTable } from "@/schema";
@@ -90,43 +89,14 @@ export default function AttachmentManager({
     setIsCheckingQuota(true);
     try {
       const nextQuota = await readQuota();
-      const maxFiles = Math.min(
-        nextQuota.maxFilesPerMemo,
-        MAX_ATTACHMENTS_PER_MEMO,
-      );
-      if (attachments.length + selected.length > maxFiles) {
-        setError(`このメモには添付できるファイルは${maxFiles}件までです。`);
-        return;
-      }
-      const tooLarge = selected.find(
-        (file) =>
-          file.size > Math.min(nextQuota.maxFileBytes, MAX_ATTACHMENT_BYTES),
-      );
-      if (tooLarge) {
-        setError(`「${tooLarge.name}」は1ファイル25 MiBを超えています。`);
-        return;
-      }
-      const selectedBytes = selected.reduce(
-        (total, file) => total + file.size,
-        0,
-      );
-      if (nextQuota.remaining !== null && selectedBytes > nextQuota.remaining) {
-        setError("選択したファイルの合計が残りの添付容量を超えています。");
-        return;
-      }
-      const pending: PendingAttachment[] = [];
-      for (const file of selected) {
-        try {
-          pending.push(await prepareAttachmentUpload(file));
-        } catch (cause) {
-          throw new Error(
-            `「${file.name}」の寸法を取得できませんでした。${
-              cause instanceof Error ? ` ${cause.message}` : ""
-            }`,
-          );
-        }
-      }
-      setFiles(pending);
+      const { accepted, status } = await selectAttachments(selected, {
+        source: "picker",
+        quota: nextQuota,
+        attachments,
+      });
+      setFiles(accepted);
+      if (accepted.length) setStatus(status);
+      else setError(status);
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -333,7 +303,9 @@ export default function AttachmentManager({
               accept="*/*"
               className="file-input w-full"
               disabled={
-                isLoading || attachments.length >= MAX_ATTACHMENTS_PER_MEMO
+                isLoading ||
+                isCheckingQuota ||
+                attachments.length >= MAX_ATTACHMENTS_PER_MEMO
               }
               id={`attachments-${memoId}`}
               multiple

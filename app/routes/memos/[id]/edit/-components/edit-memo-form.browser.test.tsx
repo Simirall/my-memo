@@ -364,9 +364,13 @@ describe("メモ編集フォーム", () => {
     await expect.element(page.getByText(/first\.txt/)).toBeVisible();
     await expect.element(input).toHaveValue("");
 
-    await input.upload(
+    await input.upload([
+      new File(["x".repeat(93)], "over.txt"),
       new File(["second"], "second.txt", { type: "text/plain" }),
-    );
+    ]);
+    await expect
+      .element(page.getByRole("status"))
+      .toHaveTextContent("1件を追加予定にしました。（添付容量超過1件）");
     await expect.element(page.getByText(/first\.txt/)).toBeVisible();
     await expect.element(page.getByText(/second\.txt/)).toBeVisible();
     await expect.element(page.getByText("追加予定")).toBeVisible();

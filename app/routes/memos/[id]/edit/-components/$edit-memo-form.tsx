@@ -5,24 +5,17 @@ import type z from "zod";
 import { AppLink } from "@/components/app-link";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useAppRouter, useNavigationBlocker } from "@/components/navigation";
+import { selectAttachments } from "@/features/attachments/client/attachment-selection";
 import {
   getAttachmentUploadBody,
   type PendingAttachmentUpload,
-  prepareAttachmentUpload,
 } from "@/features/attachments/client/attachment-upload-client";
 import {
-  type ClipboardRejection,
-  formatClipboardRejections,
   getClipboardFiles,
   hasSupportedClipboardMedia,
-  selectClipboardMedia,
   shouldCaptureClipboardPaste,
 } from "@/features/attachments/client/clipboard-media";
-import {
-  formatAttachmentSize,
-  MAX_ATTACHMENT_BYTES,
-  MAX_ATTACHMENTS_PER_MEMO,
-} from "@/features/attachments/model/attachment-constants";
+import { formatAttachmentSize } from "@/features/attachments/model/attachment-constants";
 import type { AttachmentQuota } from "@/features/attachments/server/attachments";
 import type { categorySchema } from "@/features/categories/schema/category-schema";
 import { ClassificationSuggestionButton } from "@/features/memos/input/classification-suggestion-button";
@@ -99,7 +92,7 @@ export default function EditMemoForm({
   const isLeaving = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
   const contentRef = useRef<HTMLTextAreaElement>(null);
-  const clipboardPasteBusyRef = useRef(false);
+  const attachmentBusyRef = useRef(false);
   const clipboardPasteHandlerRef = useRef<
     | ((
         event: Pick<
@@ -112,12 +105,6 @@ export default function EditMemoForm({
 
   useFormSubmitShortcut(formRef, isSaving || isCheckingFiles || isRegenerating);
 
-  const deletedBytes = attachments
-    .filter((attachment) => deletedAttachmentIds.includes(attachment.id))
-    .reduce((total, attachment) => total + attachment.sizeBytes, 0);
-  const activeAttachments = attachments.filter(
-    (attachment) => !deletedAttachmentIds.includes(attachment.id),
-  );
   const isDirty =
     title !== memo.title ||
     content !== savedContent ||
@@ -140,6 +127,41 @@ export default function EditMemoForm({
     return nextQuota;
   };
 
+  const addFiles = async (selected: File[], source: "picker" | "clipboard") => {
+    if (attachmentBusyRef.current) return;
+    attachmentBusyRef.current = true;
+    setError(undefined);
+    setStatus(undefined);
+    setIsCheckingFiles(true);
+    try {
+      const nextQuota = quota ?? (await readQuota());
+      const { accepted, status } = await selectAttachments(selected, {
+        source,
+        quota: nextQuota,
+        attachments,
+        deletedAttachmentIds,
+        pending: files,
+      });
+      const pending = accepted.map((upload) => ({
+        ...upload,
+        id: crypto.randomUUID(),
+      }));
+      if (pending.length) setFiles((current) => [...current, ...pending]);
+      if (!pending.length && !files.length && source === "picker")
+        setError(status);
+      else setStatus(status);
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "添付容量を確認できませんでした。",
+      );
+    } finally {
+      attachmentBusyRef.current = false;
+      setIsCheckingFiles(false);
+    }
+  };
+
   const handleClipboardPaste = async (
     event: Pick<
       ClipboardEvent,
@@ -148,7 +170,7 @@ export default function EditMemoForm({
   ) => {
     if (
       isSaving ||
-      clipboardPasteBusyRef.current ||
+      attachmentBusyRef.current ||
       !shouldCaptureClipboardPaste(event, contentRef.current)
     )
       return;
@@ -157,65 +179,7 @@ export default function EditMemoForm({
     if (selected.length === 0 || !hasSupportedClipboardMedia(selected)) return;
 
     event.preventDefault();
-    clipboardPasteBusyRef.current = true;
-    setError(undefined);
-    setStatus(undefined);
-    setIsCheckingFiles(true);
-    try {
-      const nextQuota = quota ?? (await readQuota());
-      const maxFiles = Math.min(
-        nextQuota.maxFilesPerMemo,
-        MAX_ATTACHMENTS_PER_MEMO,
-      );
-      const currentBytes = files.reduce(
-        (total, pending) => total + pending.file.size,
-        0,
-      );
-      const availableBytes =
-        nextQuota.remaining === null
-          ? null
-          : nextQuota.remaining + deletedBytes;
-      const selection = selectClipboardMedia(selected, {
-        currentCount: activeAttachments.length + files.length,
-        currentBytes,
-        maxFiles,
-        maxFileBytes: Math.min(nextQuota.maxFileBytes, MAX_ATTACHMENT_BYTES),
-        availableBytes,
-      });
-      const pending: PendingFile[] = [];
-      const dimensionFailures: ClipboardRejection[] = [];
-      for (const file of selection.accepted) {
-        try {
-          pending.push({
-            id: crypto.randomUUID(),
-            ...(await prepareAttachmentUpload(file)),
-          });
-        } catch {
-          dimensionFailures.push({ file, reason: "dimensions" });
-        }
-      }
-      const rejected = [...selection.rejected, ...dimensionFailures];
-      setFiles((current) => [...current, ...pending]);
-      const details = formatClipboardRejections(rejected);
-      setStatus(
-        pending.length > 0
-          ? `${pending.length}件のメディアを追加しました。${
-              details ? `（${details}）` : ""
-            }`
-          : `貼り付けたメディアを追加できませんでした。${
-              details ? `（${details}）` : ""
-            }`,
-      );
-    } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "添付容量を確認できませんでした。",
-      );
-    } finally {
-      clipboardPasteBusyRef.current = false;
-      setIsCheckingFiles(false);
-    }
+    await addFiles(selected, "clipboard");
   };
 
   clipboardPasteHandlerRef.current = handleClipboardPaste;
@@ -235,67 +199,7 @@ export default function EditMemoForm({
     const input = event.currentTarget as HTMLInputElement;
     const selected = Array.from(input.files ?? []);
     input.value = "";
-    if (selected.length === 0) return;
-
-    setError(undefined);
-    setStatus(undefined);
-    setIsCheckingFiles(true);
-    try {
-      const nextQuota = quota ?? (await readQuota());
-      const maxFiles = Math.min(
-        nextQuota.maxFilesPerMemo,
-        MAX_ATTACHMENTS_PER_MEMO,
-      );
-      if (
-        activeAttachments.length + files.length + selected.length >
-        maxFiles
-      ) {
-        setError(`このメモには添付できるファイルは${maxFiles}件までです。`);
-        return;
-      }
-      const tooLarge = selected.find(
-        (file) =>
-          file.size > Math.min(nextQuota.maxFileBytes, MAX_ATTACHMENT_BYTES),
-      );
-      if (tooLarge) {
-        setError(`「${tooLarge.name}」は1ファイル25 MiBを超えています。`);
-        return;
-      }
-      const selectedBytes =
-        files.reduce((total, pending) => total + pending.file.size, 0) +
-        selected.reduce((total, file) => total + file.size, 0);
-      if (
-        nextQuota.remaining !== null &&
-        selectedBytes > nextQuota.remaining + deletedBytes
-      ) {
-        setError("選択したファイルの合計が残りの添付容量を超えています。");
-        return;
-      }
-      const pending: PendingFile[] = [];
-      for (const file of selected) {
-        try {
-          pending.push({
-            id: crypto.randomUUID(),
-            ...(await prepareAttachmentUpload(file)),
-          });
-        } catch (cause) {
-          throw new Error(
-            `「${file.name}」の寸法を取得できませんでした。${
-              cause instanceof Error ? ` ${cause.message}` : ""
-            }`,
-          );
-        }
-      }
-      setFiles((current) => [...current, ...pending]);
-    } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "添付容量を確認できませんでした。",
-      );
-    } finally {
-      setIsCheckingFiles(false);
-    }
+    if (selected.length) await addFiles(selected, "picker");
   };
 
   const removeFile = (id: string) => {
