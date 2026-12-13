@@ -22,12 +22,12 @@ describe("OGP HTML取得", () => {
     "%sが403ならブラウザUAで再試行してOGPを取得する",
     async (url, initialAgent) => {
       const agents: (string | null)[] = [];
-      const fetcher = vi.fn<typeof fetch>(async (_input, init) => {
+      const fetcher: typeof fetch = async (_input, init) => {
         agents.push(new Headers(init?.headers).get("User-Agent"));
         return agents.length === 1
           ? new Response(null, { status: 403 })
           : htmlResponse('<meta property="og:title" content="取得できた記事">');
-      });
+      };
 
       await expect(fetchLinkPreview(url, fetcher)).resolves.toMatchObject({
         title: "取得できた記事",
@@ -36,7 +36,6 @@ describe("OGP HTML取得", () => {
         initialAgent,
         expect.stringContaining("Mozilla/5.0"),
       ]);
-      expect(fetcher).toHaveBeenCalledTimes(2);
     },
   );
 
