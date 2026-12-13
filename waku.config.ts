@@ -5,6 +5,8 @@ import { defineConfig } from "waku/config";
 
 export default defineConfig({
   srcDir: "app",
+  // Waku の出力先を Cloudflare Build Output の bundle / assets に揃える。
+  distDir: ".cloudflare/output/v1/workers/default",
   unstable_adapter: "waku/adapters/cloudflare",
   vite: {
     resolve: { alias: { "@": path.resolve(import.meta.dirname, "app") } },
@@ -21,6 +23,8 @@ export default defineConfig({
     plugins: [
       tailwindcss(),
       cloudflare({
+        // 移行前のローカル D1 と R2 を引き続き使う。
+        persistState: { path: ".wrangler/state" },
         // ビルド時の静的生成はローカルで完結させ、開発時は Workers AI に接続する。
         remoteBindings:
           !process.env.CI && process.env.NODE_ENV === "development",

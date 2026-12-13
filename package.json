@@ -4,12 +4,12 @@
   "scripts": {
     "dev": "waku dev --port 5173",
     "build": "waku build",
-    "preview": "waku start",
-    "deploy": "$npm_execpath run build && wrangler deploy",
-    "cf-typegen": "wrangler types --env-interface CloudflareBindings",
-    "db:local:migrate": "wrangler d1 migrations apply my_memo_d1 --local",
+    "preview": "vite preview --config vite.preview.config.ts",
+    "deploy": "pnpm run build && cf deploy --prebuilt --no-provision",
+    "cf-typegen": "cf workers types",
+    "db:local:migrate": "cf d1 migrations apply f34065e0-4ea3-437e-b447-a312b9d4cfc3 --local --persist-to .wrangler/state",
     "db:local:reset": "rm -rf .wrangler/state/v3/d1",
-    "db:remote:migrate": "wrangler d1 migrations apply my_memo_d1 --remote",
+    "db:remote:migrate": "cf d1 migrations apply f34065e0-4ea3-437e-b447-a312b9d4cfc3",
     "test": "pnpm run test:unit && pnpm run test:integration",
     "test:unit": "vitest run --config=vitest.unit.config.ts",
     "test:integration": "vitest run",
@@ -41,20 +41,21 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
-    "@cloudflare/vite-plugin": "^1.72.1",
+    "@cloudflare/test-server": "0.1.6",
+    "@cloudflare/vite-plugin": "^2.0.1",
     "@cloudflare/vitest-plugin": "1.11.1",
     "@playwright/test": "1.65.2",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitest/browser-playwright": "^5.1.2",
+    "cf": "^1.0.0",
     "drizzle-kit": "^0.31.11",
     "knip": "^6.55.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
-    "vitest": "^5.1.2",
-    "wrangler": "^4.172.1"
+    "vitest": "^5.1.2"
   },
   "packageManager": "pnpm@12.29.0"
 }

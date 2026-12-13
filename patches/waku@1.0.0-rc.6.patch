@@ -1,0 +1,15 @@
+diff --git a/dist/lib/constants.js b/dist/lib/constants.js
+index c6bf206e02fd91f28efdf694f89eed3dd29d8786..aa023551979b92e0f2e977b95226fc41d53b4b9f 100644
+--- a/dist/lib/constants.js
++++ b/dist/lib/constants.js
+@@ -13,8 +13,8 @@ export const SRC_PAGES = 'pages'; // only for managed mode
+ export const SRC_MIDDLEWARE = 'middleware'; // only for managed mode
+ // Some file and dir names for dist
+ // We may change this in the future
+-export const DIST_PUBLIC = 'public';
+-export const DIST_SERVER = 'server';
++export const DIST_PUBLIC = 'assets';
++export const DIST_SERVER = 'bundle';
+ export const BUILD_METADATA_FILE = '__waku_build_metadata.js';
+ 
+ //# sourceMappingURL=constants.js.map

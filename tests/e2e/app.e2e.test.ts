@@ -1,6 +1,7 @@
 import { createHmac, randomUUID } from "node:crypto";
+import { createTestServer, type TestServer } from "@cloudflare/test-server";
 import { test as base, expect } from "@playwright/test";
-import { createTestHarness, type TestHarness } from "wrangler";
+import { bindings } from "cf/config";
 
 const secret = "my-memo-e2e-secret-at-least-32-characters";
 const image = Buffer.from(
@@ -13,7 +14,7 @@ type Fixtures = {
   env: Env;
   ownerCookie: string;
   otherCookie: string;
-  server: TestHarness;
+  server: TestServer;
 };
 const sign = (token: string) =>
   `${token}.${createHmac("sha256", secret).update(token).digest("base64")}`;
@@ -34,24 +35,33 @@ const seedUser = async (env: Env, id: string) => {
 const test = base.extend<Fixtures>({
   // biome-ignore lint/correctness/noEmptyPattern: Playwright requires fixture arguments to use object destructuring.
   server: async ({}, use) => {
-    const server = createTestHarness({
+    const server = createTestServer({
       workers: [
         {
-          configPath: "dist/server/wrangler.json",
-          // Workers AIは既定でリモート接続するため、未使用でもローカルに置き換える。
-          bindingOverrides: { AI: "e2e-disabled-ai" },
-          secrets: {
-            BETTER_AUTH_URL: "http://localhost",
-            BETTER_AUTH_SECRET: secret,
-            GITHUB_CLIENT_ID: "e2e-client",
-            GITHUB_CLIENT_SECRET: "e2e-client-secret",
+          projectDir: ".",
+          envOverrides: {
+            // E2E からリモートの Workers AI に接続しない。
+            AI: bindings.worker({ worker: "e2e-disabled-ai" }),
+            BETTER_AUTH_URL: bindings.text("http://localhost"),
+            BETTER_AUTH_SECRET: bindings.text(secret),
+            GITHUB_CLIENT_ID: bindings.text("e2e-client"),
+            GITHUB_CLIENT_SECRET: bindings.text("e2e-client-secret"),
           },
         },
         {
-          config: {
+          miniflareConfig: {
             name: "e2e-disabled-ai",
-            main: "tests/e2e/disabled-ai.ts",
-            compatibility_date: "2026-08-12",
+            compatibilityDate: "2026-08-12",
+            manifest: {
+              mainModule: "index.js",
+              modules: {
+                "index.js": {
+                  type: "esm",
+                  contents:
+                    'export default { fetch() { throw new Error("Workers AI is disabled in E2E"); } }',
+                },
+              },
+            },
           },
         },
       ],
@@ -61,10 +71,10 @@ const test = base.extend<Fixtures>({
   },
   appUrl: async ({ server }, use) => {
     const { url } = await server.listen();
-    await server.getWorker<Env>().applyD1Migrations("MY_MEMO_D1");
+    await server.getWorker().applyD1Migrations("MY_MEMO_D1");
     await use(url.origin);
   },
-  env: async ({ server }, use) => use(await server.getWorker<Env>().getEnv()),
+  env: async ({ server }, use) => use(await server.getWorker().getEnv<Env>()),
   ownerCookie: async ({ env }, use) => use(await seedUser(env, "owner")),
   otherCookie: async ({ env }, use) => use(await seedUser(env, "other")),
 });

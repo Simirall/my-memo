@@ -6,6 +6,7 @@ dist-server/
 .vite/
 .hono/
 .wrangler/
+.cloudflare/
 .yarn/
 !.yarn/releases
 .idea/workspace.xml

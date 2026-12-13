@@ -8,3 +8,5 @@ minimumReleaseAgeStrict: true
 overrides:
   # drizzle-kit の旧ローダーだけ、開発サーバーの脆弱性を修正した esbuild に差し替える。
   "@esbuild-kit/core-utils@3.3.2>esbuild": 0.25.12
+patchedDependencies:
+  waku@1.0.0-rc.6: patches/waku@1.0.0-rc.6.patch

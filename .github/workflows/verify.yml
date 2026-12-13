@@ -36,8 +36,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm run cf-typegen
       - run: pnpm exec tsc --noEmit
-      - run: pnpm exec biome check app scripts tests playwright.config.ts vitest.config.ts vitest.unit.config.ts vitest.browser.config.ts waku.config.ts package.json
+      - run: pnpm exec biome check app scripts tests cloudflare.config.ts playwright.config.ts vite.preview.config.ts vitest.config.ts vitest.unit.config.ts vitest.browser.config.ts waku.config.ts package.json
       - run: pnpm run test:all
         env:
           CI: true

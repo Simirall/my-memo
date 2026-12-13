@@ -61,7 +61,7 @@ jobs:
         run: pnpm run db:remote:migrate
       - name: Deploy Worker
         if: steps.current.outputs.deploy == 'true'
-        run: pnpm exec wrangler deploy --keep-vars
+        run: pnpm exec cf deploy --prebuilt --no-provision
       - name: Verify production login page
         if: steps.current.outputs.deploy == 'true'
         run: curl --fail --silent --show-error --retry 5 --retry-delay 3 --retry-all-errors https://my-memo.partial.cc/login > /dev/null

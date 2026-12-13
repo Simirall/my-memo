@@ -2,7 +2,9 @@
 
 ## Cloudflareと認証の設定
 
-D1、R2、Workers AI、定期実行の設定は`wrangler.jsonc`を正とします。
+D1、R2、Workers AI、定期実行の設定は`cloudflare.config.ts`を正とします。
+初回インストール後と設定変更後は `pnpm run cf-typegen` で `.cloudflare/types/index.d.ts` を生成します。生成物は Git の管理対象外です。
+開発サーバーとローカル D1 のマイグレーションは既存の `.wrangler/state` を共用します。D1 の接続先を変える場合は `package.json` のローカル・リモート両方の移行コマンドも同じデータベース ID に更新します。
 環境ごとの認証情報はリポジトリへ保存せず、次のSecretとして設定します。
 
 - `BETTER_AUTH_URL`
@@ -110,11 +112,11 @@ GitHubの`production` Environmentを作成し、Deployment branchesを`main`に�
 
 API Tokenは対象Accountと`partial.cc` Zoneに限定し、`Workers Scripts Edit`、`D1 Edit`、`Workers Routes Edit`だけを付与します。
 `BETTER_AUTH_URL`、`BETTER_AUTH_SECRET`、`GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET`はWorker SecretとしてCloudflareに残します。
-通常のWorker変数も維持するため、デプロイでは`wrangler deploy --keep-vars`を使用します。
+これらは `bindings.secret()` で名前だけを宣言します。旧コマンドの `--keep-vars` に依存せず、通常の Worker 変数を追加するときも設定ファイルに宣言します。
 
-Wakuのビルドは`dist/server/wrangler.json`と`dist/public`を生成します。
-Cloudflare Vite pluginが生成する`.wrangler/deploy/config.json`によって、通常の`wrangler deploy`もビルド済み設定を使用します。
-生成設定には元のBindings、cron、ドメイン、observabilityが残っていることを確認します。
+ビルドは `pnpm run build` で Waku から実行し、Cloudflare Vite Plugin 2 が `.cloudflare/output/v1/workers/default/` に `worker.config.json`、`bundle/`、`assets/` を出力します。
+Waku 1.0.0-rc.6 は静的生成先を固定しているため、`patches/` の pnpm パッチで出力先を合わせ、`app/waku.server.tsx` で Wrangler 用のビルド処理を外しています。Waku 更新時はパッチの要否を確認し、静的生成、E2E、dry-run を再検証します。
+`cf deploy --prebuilt --no-provision` はこの出力を使い、新しいリソースを自動作成しません。デプロイ前に生成設定のバインディング、cron、ドメイン、observability を確認します。
 本番Secretは出力へ保存せず、既存WorkerのSecretを継続します。
 
 デプロイはD1 migration、Worker、`https://my-memo.partial.cc/login`の疎通確認の順です。
@@ -151,7 +153,7 @@ SQLiteのテーブル再作成が含まれる場合は、対象テーブルを�
 メモまたは添付の削除ではD1のレコードを先に削除し、R2オブジェクトの削除をジョブとして記録します。
 R2削除に失敗してもユーザーの削除操作は取り消さず、定期実行で再試行します。
 
-`wrangler.jsonc`の定期実行は、期限切れアップロードの清掃とR2削除ジョブの処理に使います。
+`cloudflare.config.ts`の定期実行は、期限切れアップロードの清掃とR2削除ジョブの処理に使います。
 定期実行を外すと不要なR2オブジェクトが残るため、デプロイ後も設定を維持します。
 `r2_deletion_job_failed`と`expired_attachment_cleanup_failed`のログを監視し、`r2_deletion_jobs.status = 'failed'`の行がないか必要に応じて確認します。
 
@@ -162,6 +164,7 @@ D1の変更を先に適用し、その後でWorkerをデプロイします。
 ```powershell
 pnpm run test:all
 pnpm run build
+pnpm exec cf deploy --prebuilt --no-provision --dry-run
 pnpm run db:remote:migrate
-pnpm exec wrangler deploy
+pnpm exec cf deploy --prebuilt --no-provision
 ```
