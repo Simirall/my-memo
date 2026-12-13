@@ -40,7 +40,7 @@ DependabotによるActionのバージョン更新では、対応するlockfile�
 ### 更新の確認と待機期間
 
 `.github/dependabot.yml`はnpmとGitHub Actionsの更新を毎週日曜21:00（JST）に確認します。
-通常の更新は公開後7日待ってPRを作成します。
+通常の更新は公開後3日待ってPRを作成します。
 セキュリティ更新には、この待機期間を適用しません。[^dependabot-cooldown]
 
 `pnpm-workspace.yaml`の`minimumReleaseAge: 4320`は直接依存と間接依存を含めて公開後3日未満のインストールを拒否します。
