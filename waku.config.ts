@@ -9,6 +9,8 @@ export default defineConfig({
   distDir: ".cloudflare/output/v1/workers/default",
   unstable_adapter: "waku/adapters/cloudflare",
   vite: {
+    // ローカル DB やトレースの更新で Waku のルート型生成と CSS HMR が走るのを防ぐ。
+    server: { watch: { ignored: ["**/.wrangler/state/**"] } },
     resolve: { alias: { "@": path.resolve(import.meta.dirname, "app") } },
     environments: {
       rsc: {
