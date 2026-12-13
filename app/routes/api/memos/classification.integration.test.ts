@@ -506,6 +506,14 @@ describe("メモ分類サジェスト", () => {
     expect(
       await db
         .prepare(
+          "SELECT used FROM usage_counters WHERE user_id = ? AND metric = 'ai_summary.monthly'",
+        )
+        .bind("summary-owner")
+        .first(),
+    ).toEqual({ used: 1 });
+    expect(
+      await db
+        .prepare(
           "SELECT used FROM usage_counters WHERE user_id = ? AND metric = 'ai_suggestion.monthly'",
         )
         .bind("summary-owner")

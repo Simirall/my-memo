@@ -213,7 +213,7 @@ async function reserveMonthlyQuota(
   db: D1Database,
   userId: string,
   metric: string,
-  periodStart = currentUtcMonthStart(),
+  periodStart: string,
 ): Promise<boolean> {
   const result = await db
     .prepare(
@@ -265,43 +265,47 @@ async function releaseMonthlyQuota(
     .run();
 }
 
-export const reserveAiSummaryQuota = (
-  db: D1Database,
-  userId: string,
-  periodStart = currentUtcMonthStart(),
-) =>
-  reserveMonthlyQuota(db, userId, PLAN_METRICS.aiSummaryMonthly, periodStart);
+type AiQuotaKind = "summary" | "suggestion";
+export type AiReservation = { consume: () => void };
 
-export const releaseAiSummaryQuota = (
+export async function withAiQuota<T>(
   db: D1Database,
   userId: string,
-  periodStart: string,
-) =>
-  releaseMonthlyQuota(db, userId, PLAN_METRICS.aiSummaryMonthly, periodStart);
+  process: (
+    reserve: (kind: AiQuotaKind) => Promise<AiReservation | null>,
+  ) => Promise<T>,
+): Promise<T> {
+  const periodStart = currentUtcMonthStart();
+  const pending = new Set<() => Promise<void>>();
+  async function reserve(kind: AiQuotaKind) {
+    const metric =
+      kind === "summary"
+        ? PLAN_METRICS.aiSummaryMonthly
+        : PLAN_METRICS.aiSuggestionMonthly;
+    if (!(await reserveMonthlyQuota(db, userId, metric, periodStart)))
+      return null;
+    const release = () => releaseMonthlyQuota(db, userId, metric, periodStart);
+    pending.add(release);
+    return {
+      consume() {
+        pending.delete(release);
+      },
+    };
+  }
+  async function releasePending() {
+    const results = await Promise.allSettled(
+      Array.from(pending, (release) => release()),
+    );
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure) throw failure.reason;
+  }
 
-export const reserveAiSuggestionQuota = (
-  db: D1Database,
-  userId: string,
-  periodStart = currentUtcMonthStart(),
-) =>
-  reserveMonthlyQuota(
-    db,
-    userId,
-    PLAN_METRICS.aiSuggestionMonthly,
-    periodStart,
-  );
-
-export const releaseAiSuggestionQuota = (
-  db: D1Database,
-  userId: string,
-  periodStart: string,
-) =>
-  releaseMonthlyQuota(
-    db,
-    userId,
-    PLAN_METRICS.aiSuggestionMonthly,
-    periodStart,
-  );
+  try {
+    return await process(reserve);
+  } finally {
+    await releasePending();
+  }
+}
 
 export async function insertAttachmentWithinQuota(
   db: D1Database,

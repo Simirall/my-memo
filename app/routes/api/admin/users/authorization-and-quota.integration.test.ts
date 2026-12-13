@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { Hono } from "hono";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   currentUtcMonthStart,
   getAppDb,
@@ -11,9 +11,7 @@ import {
 } from "@/features/access-control/authorization";
 import {
   insertMemoWithinQuota,
-  releaseAiSummaryQuota,
-  reserveAiSuggestionQuota,
-  reserveAiSummaryQuota,
+  withAiQuota,
 } from "@/features/access-control/quota";
 import usersRoute from "./index";
 
@@ -24,6 +22,15 @@ async function run(sql: string, ...values: unknown[]) {
     .prepare(sql)
     .bind(...values)
     .run();
+}
+
+function consumeQuota(userId: string, kind: "summary" | "suggestion") {
+  return withAiQuota(db, userId, async (reserve) => {
+    const reservation = await reserve(kind);
+    if (!reservation) return false;
+    reservation.consume();
+    return true;
+  });
 }
 
 async function addPlan(
@@ -256,7 +263,7 @@ describe("使用量の集計と上限の適用", () => {
 
     // AI呼び出し前の予約処理が競合しても、利用枠を超えないことを保証する。
     const results = await Promise.all(
-      Array.from({ length: 5 }, () => reserveAiSummaryQuota(db, "ai-user")),
+      Array.from({ length: 5 }, () => consumeQuota("ai-user", "summary")),
     );
     expect(results.filter(Boolean)).toHaveLength(2);
 
@@ -278,7 +285,7 @@ describe("使用量の集計と上限の適用", () => {
 
     const results = await Promise.all(
       Array.from({ length: 5 }, () =>
-        reserveAiSuggestionQuota(db, "suggestion-user"),
+        consumeQuota("suggestion-user", "suggestion"),
       ),
     );
 
@@ -300,39 +307,65 @@ describe("使用量の集計と上限の適用", () => {
 
     const reservations = await Promise.all(
       Array.from({ length: 12 }, () =>
-        reserveAiSummaryQuota(db, "unlimited-user"),
+        consumeQuota("unlimited-user", "summary"),
       ),
     );
     expect(reservations.every(Boolean)).toBe(true);
-    expect(await reserveAiSummaryQuota(db, "missing-user")).toBe(false);
+    expect(await consumeQuota("missing-user", "summary")).toBe(false);
   });
 
   it("月境界を越えて失敗しても予約した月だけを返却する", async () => {
-    await addPlan("month-boundary", 100, 10);
-    await addUser("month-boundary-user", { planId: "month-boundary" });
-    const reservedPeriod = "2026-07-01";
-    const nextPeriod = "2026-08-01";
-
-    expect(
-      await reserveAiSummaryQuota(db, "month-boundary-user", reservedPeriod),
-    ).toBe(true);
-    expect(
-      await reserveAiSummaryQuota(db, "month-boundary-user", nextPeriod),
-    ).toBe(true);
-
-    await releaseAiSummaryQuota(db, "month-boundary-user", reservedPeriod);
-
+    const userId = "month-boundary-user";
+    await addUser(userId, { planId: "free" });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-07-31T23:59:59Z"));
+      await withAiQuota(db, userId, async (reserve) => {
+        expect(await reserve("summary")).not.toBeNull();
+        vi.setSystemTime(new Date("2026-08-01T00:00:01Z"));
+        expect(await reserve("suggestion")).not.toBeNull();
+        expect(await consumeQuota(userId, "summary")).toBe(true);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
     const counters = await db
       .prepare(
-        `SELECT period_start, used FROM usage_counters
-         WHERE user_id = ? AND metric = ? ORDER BY period_start`,
+        "SELECT metric, period_start, used FROM usage_counters WHERE user_id = ? ORDER BY period_start, metric",
       )
-      .bind("month-boundary-user", PLAN_METRICS.aiSummaryMonthly)
-      .all<{ period_start: string; used: number }>();
+      .bind(userId)
+      .all();
     expect(counters.results).toEqual([
-      { period_start: reservedPeriod, used: 0 },
-      { period_start: nextPeriod, used: 1 },
+      { metric: "ai_suggestion.monthly", period_start: "2026-07-01", used: 0 },
+      { metric: "ai_summary.monthly", period_start: "2026-07-01", used: 0 },
+      { metric: "ai_summary.monthly", period_start: "2026-08-01", used: 1 },
     ]);
+  });
+
+  it("要約分を返せなくても分類分を戻して返却エラーを伝える", async () => {
+    const userId = "release-failure";
+    await addUser(userId, { planId: "free" });
+    await run(`CREATE TRIGGER fail_summary_release BEFORE UPDATE ON usage_counters
+ WHEN OLD.user_id = 'release-failure' AND OLD.metric = 'ai_summary.monthly' AND NEW.used < OLD.used
+ BEGIN SELECT RAISE(ABORT, 'summary release failed'); END`);
+    try {
+      await expect(
+        withAiQuota(db, userId, async (reserve) => {
+          expect(await reserve("summary")).not.toBeNull();
+          expect(await reserve("suggestion")).not.toBeNull();
+        }),
+      ).rejects.toThrow("summary release failed");
+      expect(
+        await db
+          .prepare(
+            "SELECT used FROM usage_counters WHERE user_id = ? AND metric = 'ai_suggestion.monthly'",
+          )
+          .bind(userId)
+          .first(),
+      ).toEqual({ used: 0 });
+    } finally {
+      await run("DROP TRIGGER fail_summary_release");
+    }
   });
 });
 
