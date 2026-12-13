@@ -161,13 +161,13 @@ describe("メモ表示", () => {
     ).toBeNull();
   });
 
-  it("全件表示ではカテゴリをfolder-open付きテキストで表示する", async () => {
-    mount(<Memo memo={memo} />);
+  it("カテゴリリンクは条件を保って先頭に戻る", async () => {
+    mount(<Memo memo={memo} query={{ sort: "asc", page: 3, type: "ai" }} />);
 
     const categoryLink = page.getByRole("link", { name: "仕事" });
     await expect
       .element(categoryLink)
-      .toHaveAttribute("href", "/categories/category-1");
+      .toHaveAttribute("href", "/categories/category-1?sort=asc&type=ai");
   });
 
   it("カテゴリ表示中はメモ内のカテゴリ表示を隠す", async () => {

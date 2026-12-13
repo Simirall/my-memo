@@ -720,6 +720,86 @@ describe("添付ファイルAPI", () => {
     expect(audio.status).toBe(400);
   });
 
+  describe.each(["attachments", "edit-attachments"])(
+    "%s の添付予約",
+    (route) => {
+      it.each([
+        ...(route === "attachments"
+          ? [["記録直前に予約失効", 409] as const]
+          : []),
+        ["成功", 200],
+        ["サムネイルのサイズ不一致", 400],
+        ["サムネイル書き込み失敗", 502],
+      ] as const)(
+        "%s 後のファイルと予約を確認する",
+        async (scenario, status) => {
+          await addUser("upload-owner");
+          await addMemo("upload-memo", "upload-owner");
+          const bucket = env.MY_MEMO_FILES;
+          const keys: string[] = [];
+          const files = {
+            async put(
+              key: string,
+              body: ReadableStream,
+              options: R2PutOptions,
+            ) {
+              const object = await bucket.put(key, body, options);
+              keys.push(key);
+              if (key.endsWith(".thumbnail")) {
+                if (status === 409) {
+                  await run(
+                    "UPDATE attachment_upload_reservations SET expires_at = ? WHERE thumbnail_r2_key = ?",
+                    new Date(0).toISOString(),
+                    key,
+                  );
+                }
+                if (status === 502)
+                  throw new Error("サムネイル保存中の通信失敗");
+                if (status === 400) return { size: object.size + 1 };
+              }
+              return object;
+            },
+            delete: bucket.delete.bind(bucket),
+          };
+          const response = await appForUser("upload-owner").fetch(
+            new Request(`https://example.test/api/memos/upload-memo/${route}`, {
+              method: "POST",
+              headers: { "X-Edit-Id": "edit-1" },
+              body: attachmentForm("image.png", "image/png", "abcdef", {
+                width: 1,
+                height: 1,
+              }),
+            }),
+            {
+              MY_MEMO_D1: db,
+              MY_MEMO_FILES: files,
+            } as unknown as CloudflareBindings,
+          );
+          expect(response.status, scenario).toBe(status);
+          expect(keys).toHaveLength(2);
+          for (const key of keys)
+            expect(Boolean(await bucket.head(key))).toBe(status === 200);
+          const reservation = await db
+            .prepare(
+              "SELECT id FROM attachment_upload_reservations WHERE memo_id = 'upload-memo' AND status = 'pending'",
+            )
+            .first();
+          expect(Boolean(reservation)).toBe(
+            status === 200 && route === "edit-attachments",
+          );
+          const saved = await db
+            .prepare(
+              "SELECT id FROM memo_attachments WHERE memo_id = 'upload-memo'",
+            )
+            .first();
+          expect(Boolean(saved)).toBe(
+            status === 200 && route === "attachments",
+          );
+        },
+      );
+    },
+  );
+
   it("R2実サイズを記録し、所有者だけがRange付きでプレビューできる", async () => {
     await addUser("api-owner");
     await addUser("api-other");

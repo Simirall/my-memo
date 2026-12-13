@@ -13,7 +13,7 @@ import { isSafeMemoUrl } from "../../model/memo-url";
 import type { memoSchema } from "../../schema/memo-schema";
 import AttachmentManager from "../attachments/$attachment-manager";
 import type { MemoListQuery } from "../query/memo-list-query";
-import { buildMemoListUrl } from "../query/memo-list-query";
+import { memoCategoryUrl } from "../query/memo-list-query";
 import { LinkPreviewCard } from "./link-preview-card";
 import { renderMarkdown } from "./render-markdown";
 
@@ -73,10 +73,7 @@ export const Memo = ({
               {showCategory && memo.category && (
                 <AppLink
                   className="badge badge-soft badge-primary flex w-fit items-center gap-1"
-                  href={buildMemoListUrl(`/categories/${memo.category.id}`, {
-                    ...query,
-                    page: 1,
-                  })}
+                  href={memoCategoryUrl(memo.category.id, query)}
                 >
                   <FolderOpenIcon />
                   {memo.category.name}

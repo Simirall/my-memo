@@ -3,12 +3,25 @@ import {
   buildMemoListUrl,
   getEmptyMemoListRedirectUrl,
   getSafeMemoListReturnTo,
+  memoListFilterUrl,
   parseMemoListQuery,
   replaceMemoListTag,
 } from "@/features/memos/list/query/memo-list-query";
 
 describe("メモ一覧URL条件", () => {
   const ownedTagIds = new Set(["tag-1", "tag-2"]);
+
+  it("絞り込み変更で先頭に戻り、既定値と解除した条件を省く", () => {
+    const form = new FormData();
+    form.set("page", "3");
+    form.set("sort", "desc");
+    form.set("type", "");
+    form.set("attachment", "without");
+    form.set("tag", "tag-1");
+    expect(memoListFilterUrl("/", form, ownedTagIds)).toBe(
+      "/?attachment=without&tag=tag-1",
+    );
+  });
 
   it("パラメータがない場合は新しい順と1ページ目を既定値にする", () => {
     expect(parseMemoListQuery(new URLSearchParams(), ownedTagIds)).toEqual({

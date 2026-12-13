@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "@/tests/browser/render";
+import { navigation } from "../../../../../tests/setup/navigation";
 import MemoListControls from "./$memo-list-controls";
 import { MEMO_LIST_CONTROLS_OPEN_COOKIE } from "./memo-list-controls-state";
 
@@ -54,6 +55,12 @@ describe("メモ一覧の並べ替え・絞り込み", () => {
     expect(document.querySelector("form")?.method).toBe("get");
     expect(document.querySelector("form")?.getAttribute("action")).toBe(
       "/categories/category-1",
+    );
+    await page
+      .getByRole("combobox", { name: "作成時間" })
+      .selectOptions("desc");
+    expect(navigation.push).toHaveBeenCalledWith(
+      "/categories/category-1?type=ai&attachment=with&tag=tag-1",
     );
   });
 

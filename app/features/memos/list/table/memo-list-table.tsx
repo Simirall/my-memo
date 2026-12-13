@@ -7,7 +7,7 @@ import { isSafeMemoUrl } from "../../model/memo-url";
 import type { MemoWithTags } from "../card/memo";
 import { renderMarkdownText } from "../card/render-markdown";
 import type { MemoListQuery } from "../query/memo-list-query";
-import { buildMemoListUrl, replaceMemoListTag } from "../query/memo-list-query";
+import { memoCategoryUrl, replaceMemoListTag } from "../query/memo-list-query";
 
 export function MemoListTable({
   items,
@@ -73,10 +73,7 @@ export function MemoListTable({
                     {memo.category && (
                       <AppLink
                         className="badge badge-soft badge-primary whitespace-nowrap"
-                        href={buildMemoListUrl(
-                          `/categories/${memo.category.id}`,
-                          { ...query, page: 1 },
-                        )}
+                        href={memoCategoryUrl(memo.category.id, query)}
                       >
                         {memo.category.name}
                       </AppLink>

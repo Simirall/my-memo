@@ -63,20 +63,36 @@ export const buildMemoListUrl = (pathname: string, query: MemoListQuery) => {
   return search ? `${pathname}?${search}` : pathname;
 };
 
+const firstPageUrl = (pathname: string, query: MemoListQuery) =>
+  buildMemoListUrl(pathname, { ...query, page: 1 });
+
+export const memoCategoryUrl = (categoryId: string, query: MemoListQuery) =>
+  firstPageUrl(`/categories/${categoryId}`, query);
+
+export const memoListFilterUrl = (
+  pathname: string,
+  form: FormData,
+  ownedTagIds: ReadonlySet<string>,
+) => {
+  const params = new URLSearchParams();
+  form.forEach((value, name) => {
+    if (typeof value === "string") params.append(name, value);
+  });
+  return firstPageUrl(pathname, parseMemoListQuery(params, ownedTagIds));
+};
+
 export const getEmptyMemoListRedirectUrl = (
   pathname: string,
   query: MemoListQuery,
   itemCount: number,
 ) =>
-  query.page > 1 && itemCount === 0
-    ? buildMemoListUrl(pathname, { ...query, page: 1 })
-    : undefined;
+  query.page > 1 && itemCount === 0 ? firstPageUrl(pathname, query) : undefined;
 
 export const replaceMemoListTag = (
   pathname: string,
   query: MemoListQuery,
   tag: string,
-) => buildMemoListUrl(pathname, { ...query, page: 1, tag });
+) => firstPageUrl(pathname, { ...query, tag });
 
 export const getSafeMemoListReturnTo = (
   value: string | undefined,
