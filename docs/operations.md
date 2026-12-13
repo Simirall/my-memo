@@ -21,10 +21,10 @@ Dependabotの自動マージを設定する場合も、この`verify`を必須�
 ## GitHub Actionsの依存固定
 
 Actionの実行コミットは`.github/workflows/actions.lock`で固定します。
-ワークフローの`uses`を変更したら、GitHub CLIで認証した環境で次を実行し、ワークフローとlockfileを一緒にコミットします。
+ワークフローの`uses`を変更したら、GitHub CLIで認証した環境でリポジトリのルートから次を実行し、ワークフローとlockfileを一緒にコミットします。
 
 ```powershell
-gh extension install github/gh-actions-lock --pin v0.2.0
+gh extension install github/gh-actions-lock --pin v0.5.1 --force
 pnpm run actions-lock
 pnpm run actions-lock --verify
 ```
