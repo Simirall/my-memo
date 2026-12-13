@@ -8,6 +8,9 @@ WakuとReactでSSRとRSC遷移を行い、Hono APIとCloudflare WorkersのD1、R
 
 ## ローカル開発
 
+`mise install` で Node.js 26、pnpm 12、jactionlint、ShellCheck を準備します。
+CI も `mise.toml` の Node.js バージョンを使います。pnpm の更新時は `package.json` の `packageManager` と `mise.toml` の指定を揃えてください。
+
 `.dev.vars`に次の値を設定します。
 
 ```dotenv
@@ -26,8 +29,6 @@ pnpm run dev
 ```
 
 ## 検証
-
-`mise install` で jactionlint を含む開発ツールを準備します。
 
 ```powershell
 pnpm run actionlint
