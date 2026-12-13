@@ -5,25 +5,19 @@ import { AppLink } from "@/components/app-link";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { selectAttachments } from "@/features/attachments/client/attachment-selection";
 import {
-  getAttachmentUploadBody,
   type PendingAttachmentUpload,
+  uploadMemoAttachment,
 } from "@/features/attachments/client/attachment-upload-client";
 import {
   formatAttachmentSize,
   getAttachmentPreviewKind,
   MAX_ATTACHMENTS_PER_MEMO,
 } from "@/features/attachments/model/attachment-constants";
+import type { AttachmentQuota } from "@/features/attachments/server/attachments";
 import type { memoAttachmentsTable } from "@/schema";
 import AttachmentImagePreview from "./attachment-image-preview";
 
 type MemoAttachment = typeof memoAttachmentsTable.$inferSelect;
-type AttachmentQuota = {
-  used: number;
-  limit: number | null;
-  remaining: number | null;
-  maxFileBytes: number;
-  maxFilesPerMemo: number;
-};
 type PendingAttachment = PendingAttachmentUpload;
 
 const setInitialMediaVolume = (element: HTMLMediaElement | null) => {
@@ -118,34 +112,21 @@ export default function AttachmentManager({
 
     try {
       for (const pending of files) {
-        const file = pending.file;
-        const response = await fetch(`/api/memos/${memoId}/attachments`, {
-          method: "POST",
-          headers: { Accept: "application/json" },
-          body: getAttachmentUploadBody(pending),
-        });
-        if (!response.ok) {
-          const payload = (await response.json().catch(() => ({}))) as {
-            message?: string;
-          };
-          failures.push(
-            `${file.name}: ${payload.message ?? "アップロードに失敗しました。"}`,
-          );
+        const result = await uploadMemoAttachment(memoId, pending);
+        if (result.kind === "communication-error") {
+          failures.push("通信に失敗しました。もう一度お試しください。");
+          break;
+        }
+        if (result.kind === "rejected") {
+          failures.push(`${pending.file.name}: ${result.message}`);
           continue;
         }
-        const payload = (await response.json()) as {
-          attachment?: MemoAttachment;
-          quota?: AttachmentQuota | null;
-        };
-        const uploadedAttachment = payload.attachment;
-        if (uploadedAttachment) {
+        const uploadedAttachment = result.attachment;
+        if (uploadedAttachment)
           setAttachments((current) => [...current, uploadedAttachment]);
-        }
-        if (payload.quota) setQuota(payload.quota);
-        successCount += 1;
+        if (result.quota) setQuota(result.quota);
+        successCount++;
       }
-    } catch {
-      failures.push("通信に失敗しました。もう一度お試しください。");
     } finally {
       setFiles([]);
       if (fileInputRef.current) fileInputRef.current.value = "";

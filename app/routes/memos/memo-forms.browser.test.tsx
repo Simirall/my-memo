@@ -994,6 +994,85 @@ describe("メモ作成フォーム", () => {
   });
 });
 
+describe.each(["通信失敗", "サーバー拒否"])("添付の2件目で%s", (failure) => {
+  async function selectThreeFiles() {
+    const sent: string[] = [];
+    vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/attachments/quota"))
+        return Response.json({
+          used: 0,
+          remaining: 100,
+          limit: 100,
+          maxFileBytes: 100,
+          maxFilesPerMemo: 5,
+        });
+      if (url.endsWith("/api/memos/create"))
+        return Response.json({ memoId: "memo-1" });
+      if (!url.endsWith("/api/memos/memo-1/attachments")) throw new Error(url);
+      if (!(init?.body instanceof FormData))
+        throw new Error("FormData が必要です");
+      const file = init.body.get("original");
+      if (!(file instanceof File)) throw new Error("原本が必要です");
+      sent.push(file.name);
+      if (file.name === "b.txt") {
+        if (failure === "通信失敗") throw new TypeError("offline");
+        return Response.json({ message: "容量不足" }, { status: 409 });
+      }
+      return Response.json({
+        attachment: {
+          id: file.name,
+          fileName: file.name,
+          contentType: "text/plain",
+          sizeBytes: 1,
+        },
+      });
+    });
+    await page
+      .getByLabelText("追加するファイル")
+      .upload(
+        ["a.txt", "b.txt", "c.txt"].map(
+          (name) => new File(["x"], name, { type: "text/plain" }),
+        ),
+      );
+    await expect.element(page.getByText("c.txt・1 B")).toBeVisible();
+    return sent;
+  }
+  it("作成は後続を送り失敗分だけ再試行する", async () => {
+    mount(<CreateMemoForm categories={[]} />);
+    await page.getByRole("textbox", { name: "タイトル" }).fill("添付");
+    const sent = await selectThreeFiles();
+    await page.getByRole("button", { name: "メモを作成" }).click();
+    const retry = page.getByRole("button", { name: "残りの添付を再試行" });
+    await expect.element(retry).toBeEnabled();
+    expect(sent).toEqual(["a.txt", "b.txt", "c.txt"]);
+    await retry.click();
+    await expect.element(retry).toBeEnabled();
+    expect(sent).toEqual(["a.txt", "b.txt", "c.txt", "b.txt"]);
+  });
+  it("一覧は通信失敗時だけ停止し選択を解除する", async () => {
+    mount(<AttachmentManager memoId="memo-1" />);
+    const sent = await selectThreeFiles();
+    const save = page.getByRole("button", { name: "添付を保存" });
+    await save.click();
+    const interrupted = failure === "通信失敗";
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent(
+        interrupted
+          ? "通信に失敗しました。もう一度お試しください。"
+          : "b.txt: 容量不足",
+      );
+    expect(sent).toEqual(
+      interrupted ? ["a.txt", "b.txt"] : ["a.txt", "b.txt", "c.txt"],
+    );
+    await expect.element(save).not.toBeInTheDocument();
+    await expect
+      .element(page.getByLabelText("追加するファイル"))
+      .toHaveValue("");
+  });
+});
+
 describe("添付ファイル管理", () => {
   it("添付保存後にファイル選択を解除して成功通知を自動で消す", async () => {
     vi.spyOn(window, "fetch").mockImplementation(async (input) => {

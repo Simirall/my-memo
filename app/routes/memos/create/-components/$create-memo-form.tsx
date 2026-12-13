@@ -5,9 +5,9 @@ import type z from "zod";
 import { useAppRouter } from "@/components/navigation";
 import { selectAttachments } from "@/features/attachments/client/attachment-selection";
 import {
-  getAttachmentUploadBody,
   type PendingAttachmentUpload,
   prepareAttachmentUpload,
+  uploadMemoAttachment,
 } from "@/features/attachments/client/attachment-upload-client";
 import {
   getClipboardFiles,
@@ -21,6 +21,7 @@ import {
   formatAttachmentSize,
   getAttachmentPreviewKind,
 } from "@/features/attachments/model/attachment-constants";
+import type { AttachmentQuota } from "@/features/attachments/server/attachments";
 import type { categorySchema } from "@/features/categories/schema/category-schema";
 import { MemoClassificationInput } from "@/features/memos/input/memo-classification-input";
 import { getCreatedMemoListPath } from "@/features/memos/input/memo-create-navigation";
@@ -36,13 +37,6 @@ import {
 } from "@/features/sharing/model/share";
 import type { Tag, TagSuggestions } from "@/features/tags/model/tags";
 
-type AttachmentQuota = {
-  used: number;
-  limit: number | null;
-  remaining: number | null;
-  maxFileBytes: number;
-  maxFilesPerMemo: number;
-};
 type PendingAttachment = PendingAttachmentUpload & { id: string };
 type SharedPreparedMedia = {
   dimensions: MediaDimensions;
@@ -341,24 +335,13 @@ export default function CreateMemoForm({
     const failed: PendingAttachment[] = [];
     let succeeded = 0;
     for (const item of pending) {
-      try {
-        const response = await fetch(`/api/memos/${memoId}/attachments`, {
-          method: "POST",
-          headers: { Accept: "application/json" },
-          body: getAttachmentUploadBody(item),
-        });
-        if (!response.ok) {
-          failed.push(item);
-          continue;
-        }
-        const payload = (await response.json()) as {
-          quota?: AttachmentQuota | null;
-        };
-        if (payload.quota) setAttachmentQuota(payload.quota);
-        succeeded += 1;
-      } catch {
+      const result = await uploadMemoAttachment(memoId, item);
+      if (result.kind !== "saved") {
         failed.push(item);
+        continue;
       }
+      if (result.quota) setAttachmentQuota(result.quota);
+      succeeded++;
     }
     setFiles(failed);
     return { failed, succeeded };
