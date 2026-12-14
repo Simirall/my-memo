@@ -12,6 +12,7 @@ type Payload = {
 };
 
 type SuggestionProps = {
+  memoId?: string;
   title: string;
   content: string;
   categoryId: string;
@@ -22,6 +23,7 @@ type SuggestionProps = {
 };
 
 function useClassificationSuggestion({
+  memoId,
   title,
   content,
   categoryId,
@@ -41,6 +43,7 @@ function useClassificationSuggestion({
   isDisabled.current = disabled;
   const currentInput = useRef("");
   const nextInput = JSON.stringify({
+    memoId,
     title,
     content,
     categoryId,
@@ -82,6 +85,7 @@ function useClassificationSuggestion({
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
+          memoId,
           title,
           content,
           currentCategoryId: categoryId || null,

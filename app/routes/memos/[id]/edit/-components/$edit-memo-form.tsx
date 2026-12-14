@@ -472,6 +472,7 @@ export default function EditMemoForm({
         categoryId={categoryId}
         content={content}
         disabled={isSaving || isRegenerating}
+        memoId={memo.id}
         onCategory={setCategoryId}
         onTags={setTags}
         tags={tags}
