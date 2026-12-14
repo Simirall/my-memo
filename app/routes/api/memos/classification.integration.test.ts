@@ -165,7 +165,7 @@ describe("メモ分類サジェスト", () => {
     expect(response.status).toBe(401);
   });
 
-  it("本人の候補だけをClefへ渡し確率0.7以上の結果を返す", async () => {
+  it("本人の候補だけをClef 2へ渡し確率0.7以上の結果を返す", async () => {
     await addUser("owner");
     await addUser("other");
     await run(
@@ -211,12 +211,12 @@ describe("メモ分類サジェスト", () => {
       usage: { used: 1, limit: 30 },
     });
     expect(runMock).toHaveBeenCalledExactlyOnceWith(
-      "@cf/cloudflare/clef",
-      expect.objectContaining({ model: "clef" }),
+      "@cf/cloudflare/clef-2",
+      expect.objectContaining({ model: "clef-2" }),
     );
   });
 
-  it("Clef失敗時は予約した利用回数を返す", async () => {
+  it("Clef 2失敗時は予約した利用回数を返す", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     await addUser("failure");
     await run(
@@ -383,7 +383,7 @@ describe("メモ分類サジェスト", () => {
           run: vi
             .fn()
             .mockImplementation(async (model: string, input: unknown) => {
-              if (model === "@cf/cloudflare/clef") return decision(input);
+              if (model === "@cf/cloudflare/clef-2") return decision(input);
               return new ReadableStream({
                 start(controller) {
                   controller.enqueue(
@@ -444,7 +444,7 @@ describe("メモ分類サジェスト", () => {
     },
   );
 
-  it("URL要約はClef失敗時も分類前の値で保存する", async () => {
+  it("URL要約はClef 2失敗時も分類前の値で保存する", async () => {
     await addUser("summary-owner");
     await run(
       "INSERT INTO categories (id, user_id, name) VALUES ('summary-category', 'summary-owner', '記事')",
@@ -462,7 +462,7 @@ describe("メモ分類サジェスト", () => {
       .when(runAi, { onUnmatched: "throw" })
       .calledWith("@cf/google/gemma-4-26b-a4b-it", expect.anything())
       .thenResolveOnce(new Response('data: {"response":"要約本文"}\n\n').body)
-      .calledWith("@cf/cloudflare/clef", expect.anything())
+      .calledWith("@cf/cloudflare/clef-2", expect.anything())
       .thenRejectOnce(new Error("unavailable"));
     const testEnv = {
       ...env,

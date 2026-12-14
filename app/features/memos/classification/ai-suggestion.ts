@@ -132,7 +132,7 @@ async function classifyMemo(
 
   const answers: Record<string, unknown> = {};
   const entries = Object.entries(questions);
-  // Clefは1リクエスト64問まで。全バッチの成功後に利用回数を確定する。
+  // Clef 2は1リクエスト64問まで。全バッチの成功後に利用回数を確定する。
   for (
     let offset = 0;
     offset < entries.length;
@@ -141,8 +141,8 @@ async function classifyMemo(
     const batch = Object.fromEntries(
       entries.slice(offset, offset + QUESTIONS_PER_REQUEST),
     );
-    const response = await env.AI.run("@cf/cloudflare/clef", {
-      model: "clef",
+    const response = await env.AI.run("@cf/cloudflare/clef-2", {
+      model: "clef-2",
       state: { title: input.title, content: input.content },
       questions: batch,
     });
