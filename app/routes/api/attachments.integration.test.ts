@@ -800,6 +800,54 @@ describe("添付ファイルAPI", () => {
     },
   );
 
+  it.each([
+    ["画像.png", "image/png", ""],
+    ["document.html", "text/html", "?preview=1"],
+  ])(
+    "%s の取得時はインライン表示せずダウンロードさせる（%s%s）",
+    async (name, type, query) => {
+      await addUser("api-owner");
+      await addMemo("api-memo", "api-owner");
+      const app = appForUser("api-owner");
+      const upload = await app.fetch(
+        new Request("https://example.test/api/memos/api-memo/attachments", {
+          method: "POST",
+          headers: { Accept: "application/json" },
+          body: attachmentForm(
+            name,
+            type,
+            "data",
+            type === "image/png" ? { width: 1, height: 1 } : undefined,
+          ),
+        }),
+        env,
+      );
+      expect(upload.status).toBe(200);
+      const { attachment } = (await upload.json()) as {
+        attachment: { id: string };
+      };
+      const download = await app.fetch(
+        new Request(
+          `https://example.test/api/attachments/${attachment.id}${query}`,
+        ),
+        env,
+      );
+      expect(download.status).toBe(200);
+      expect(download.headers.get("Content-Type")).toBe(type);
+      expect(download.headers.get("Content-Disposition")).toMatch(
+        /^attachment;/,
+      );
+      expect(download.headers.get("X-Content-Type-Options")).toBe("nosniff");
+      expect(download.headers.get("Cache-Control")).toBe("private, no-store");
+      expect(download.headers.get("Cross-Origin-Resource-Policy")).toBe(
+        "same-origin",
+      );
+      expect(new Uint8Array(await download.arrayBuffer())).toEqual(
+        new TextEncoder().encode("data"),
+      );
+    },
+  );
+
   it("R2実サイズを記録し、所有者だけがRange付きでプレビューできる", async () => {
     await addUser("api-owner");
     await addUser("api-other");
@@ -840,6 +888,8 @@ describe("添付ファイルAPI", () => {
     );
     expect(thumbnail.status).toBe(200);
     expect(thumbnail.headers.get("Content-Type")).toBe("image/avif");
+    expect(thumbnail.headers.get("Content-Disposition")).toMatch(/^inline;/);
+    expect(thumbnail.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(thumbnail.headers.get("Cache-Control")).toBe("private, no-store");
     expect(thumbnail.headers.get("Cross-Origin-Resource-Policy")).toBe(
       "same-origin",
@@ -869,7 +919,9 @@ describe("添付ファイルAPI", () => {
       env,
     );
     expect(preview.status).toBe(206);
-    expect(preview.headers.get("Content-Disposition")).toContain("inline");
+    expect(preview.headers.get("Content-Type")).toBe("image/png");
+    expect(preview.headers.get("Content-Disposition")).toMatch(/^inline;/);
+    expect(preview.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(preview.headers.get("Content-Range")).toBe("bytes 0-2/6");
     expect(preview.headers.get("Cache-Control")).toBe("private, no-store");
     expect(preview.headers.get("Cross-Origin-Resource-Policy")).toBe(
