@@ -36,11 +36,12 @@ const appFor = (userId?: string) => {
   return app;
 };
 
-const request = () =>
+const request = (memoId?: string) =>
   new Request("https://example.test/api/memos/suggest-classification", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
+      memoId,
       title: "TypeScriptのメモ",
       content: "WorkersでAPIを実装する",
       currentCategoryId: null,
@@ -175,6 +176,11 @@ describe("メモ分類サジェスト", () => {
       "INSERT INTO tags (id, user_id, name) VALUES ('ts', 'owner', 'TypeScript'), ('cf', 'owner', 'Cloudflare'), ('private', 'other', '非公開')",
     );
 
+    await run(
+      `INSERT INTO memos (id, user_id, title, content, category_id)
+       VALUES ('mine', 'owner', '開発', 'API実装', 'work'),
+              ('foreign', 'other', '秘密', '非公開', 'work')`,
+    );
     const runMock = vi
       .fn()
       .mockImplementation(
@@ -210,11 +216,125 @@ describe("メモ分類サジェスト", () => {
       tags: [{ id: "cf", name: "Cloudflare" }],
       usage: { used: 1, limit: 30 },
     });
-    expect(runMock).toHaveBeenCalledExactlyOnceWith(
-      "@cf/cloudflare/clef-2",
-      expect.objectContaining({ model: "clef-2" }),
-    );
+    expect(runMock).toHaveBeenCalledTimes(2);
+    const target = {
+      title: "TypeScriptのメモ",
+      content: "WorkersでAPIを実装する",
+    };
+    for (const [model, input] of runMock.mock.calls) {
+      expect(model).toBe("@cf/cloudflare/clef-2");
+      expect(input.model).toBe("clef-2");
+      if (input.questions.category) {
+        expect(Object.keys(input.questions)).toEqual(["category"]);
+        expect(input.state).toEqual({
+          target,
+          categoryExamples: { work: [["開発", "API実装"]] },
+        });
+      } else {
+        expect(Object.keys(input.questions)).toEqual(["tag_0", "tag_1"]);
+        expect(input.state).toEqual(target);
+      }
+    }
+    expect(
+      runMock.mock.calls.filter(([, input]) => input.questions.category),
+    ).toHaveLength(1);
   });
+
+  it("編集対象を除外し、先頭150文字が同じでも本文が異なる例を残す", async () => {
+    await addUser("edit");
+    await run(
+      "INSERT INTO categories (id,user_id,name) VALUES ('work','edit','仕事')",
+    );
+    const prefix = "共".repeat(150);
+    await run(
+      `INSERT INTO memos (id,user_id,category_id,title,content)
+      VALUES ('a','edit','work','第一',?), ('b','edit','work','第二',?),
+             ('c','edit','work','編集中',?)`,
+      `${prefix}A`,
+      `${prefix}B`,
+      `${prefix}A`,
+    );
+    const mock = vi.fn().mockResolvedValue({
+      answers: {
+        category: {
+          type: "choice",
+          choice: "none",
+          probabilities: { none: 1 },
+        },
+      },
+    });
+    const response = await appFor("edit").fetch(request("c"), {
+      ...env,
+      AI: { run: mock },
+    } as unknown as CloudflareBindings);
+    expect(response.status).toBe(200);
+    expect(mock.mock.calls[0][1].state.categoryExamples.work).toEqual([
+      ["第二", prefix],
+      ["第一", prefix],
+    ]);
+  });
+
+  it.each([2, 12, 254])(
+    "カテゴリー%d個で空白と重複を除いた最新10件までの抜粋を予算内で渡す",
+    async (count) => {
+      await addUser("history");
+      await run(
+        `WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<?)
+       INSERT INTO categories (id,user_id,name) SELECT printf('%036d',i),'history','分類'||i FROM n`,
+        count,
+      );
+      await run(
+        `WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<11)
+       INSERT INTO memos (id,user_id,category_id,title,content,created_at,is_ai_summary)
+       SELECT id||'-'||i,'history',id,'記事'||i,
+              id||'-'||i||CASE WHEN id=printf('%036d',1) AND i<11 THEN '' ELSE printf('%0200d',0) END,
+              datetime('2026-01-01','+'||i||' days'),i%2 FROM categories CROSS JOIN n`,
+      );
+      await run(
+        `INSERT INTO memos (id,user_id,category_id,title,content,created_at)
+       VALUES ('dup','history',printf('%036d',1),'再掲',printf('%036d',1)||'-10','2026-02-01'),
+              ('empty','history',printf('%036d',1),'空',' 　','2026-02-02')`,
+      );
+      const mock = vi.fn().mockResolvedValue({
+        answers: {
+          category: {
+            type: "choice",
+            choice: "none",
+            probabilities: { none: 1 },
+          },
+        },
+      });
+      const response = await appFor("history").fetch(request(), {
+        ...env,
+        AI: { run: mock },
+      } as unknown as CloudflareBindings);
+      expect(response.status).toBe(200);
+      const examples = mock.mock.calls[0][1].state.categoryExamples;
+      expect(JSON.stringify(examples).length).toBeLessThanOrEqual(15_000);
+      expect(Object.keys(examples)).toHaveLength(count);
+      const firstId = "1".padStart(36, "0");
+      const first = examples[firstId];
+      const second = examples["2".padStart(36, "0")];
+      if (count === 254) {
+        for (const group of Object.values<string[][]>(examples)) {
+          expect(group).toHaveLength(1);
+          expect(group[0][1].length).toBeGreaterThan(0);
+          expect(group[0][1].length).toBeLessThan(150);
+        }
+        return;
+      }
+      expect(first[0]).toEqual(["再掲", `${firstId}-10`]);
+      expect(first[1][1]).toHaveLength(150);
+      expect(first[2][0]).toBe("記事9");
+      expect(first.length).toBe(second.length);
+      expect(second.length).toBeGreaterThan(5);
+      expect(second[0][0]).toBe("記事11");
+      if (count === 2) {
+        expect(first).toHaveLength(10);
+        expect(first[9][0]).toBe("記事2");
+      }
+    },
+  );
 
   it("Clef 2失敗時は予約した利用回数を返す", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});

@@ -95,6 +95,26 @@ afterEach(() => {
 });
 
 describe("メモ編集フォーム", () => {
+  it("カテゴリーを外して再提案するときは編集中のメモIDを送る", async () => {
+    const fetchMock = vi.spyOn(window, "fetch").mockResolvedValue(
+      Response.json({
+        categoryId: null,
+        tags: [],
+        usage: { used: 1, limit: 30 },
+      }),
+    );
+    mount();
+    await page.getByRole("combobox", { name: "カテゴリー" }).selectOptions("");
+    await page
+      .getByRole("button", { name: "AIでカテゴリー・タグを提案" })
+      .click();
+    await expect.element(page.getByText(/残り29回/)).toBeVisible();
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({
+      memoId: "memo-1",
+      currentCategoryId: null,
+    });
+  });
+
   it("フォーム外にフォーカスがあってもCtrl+Enterで更新する", async () => {
     const outsideButton = document.createElement("button");
     document.body.appendChild(outsideButton);
