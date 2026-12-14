@@ -31,11 +31,8 @@ describe("添付media寸法", () => {
     );
   });
 
-  it("0・負数・過大値を拒否する", () => {
-    expect(() => parseMediaDimensions("image/png", "0", "100")).toThrow(
-      "画像・動画の寸法が不正です。",
-    );
-    expect(() => parseMediaDimensions("image/png", "100001", "100")).toThrow(
+  it.each(["0", "-1", "100001"])("幅が %s の画像を拒否する", (width) => {
+    expect(() => parseMediaDimensions("image/png", width, "100")).toThrow(
       "画像・動画の寸法が不正です。",
     );
   });

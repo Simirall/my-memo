@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { Tag } from "@/features/tags/model/tags";
+import type { Tag, TagSuggestions } from "@/features/tags/model/tags";
 import {
   MAX_TAG_NAME_LENGTH,
   MAX_TAGS_PER_MEMO,
@@ -19,7 +19,8 @@ const optionClassName =
 
 export const TagInput = ({
   availableTags,
-  suggestedTags = [],
+  categoryId,
+  tagSuggestions,
   initialTags = [],
   value,
   inputId,
@@ -31,7 +32,8 @@ export const TagInput = ({
   compact = false,
 }: {
   availableTags: ReadonlyArray<Tag>;
-  suggestedTags?: ReadonlyArray<Tag>;
+  categoryId?: string;
+  tagSuggestions: TagSuggestions;
   initialTags?: ReadonlyArray<Tag>;
   value?: ReadonlyArray<Tag>;
   inputId: string;
@@ -97,6 +99,9 @@ export const TagInput = ({
     setError(undefined);
   };
 
+  const suggestedTags = categoryId
+    ? (tagSuggestions.byCategory[categoryId] ?? [])
+    : tagSuggestions.all;
   const candidates = (query ? availableTags : suggestedTags).filter(
     (tag) =>
       !selected.some((selectedTag) => selectedTag.name === tag.name) &&

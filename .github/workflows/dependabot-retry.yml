@@ -5,14 +5,15 @@ on:
     - cron: "17 */6 * * *"
   workflow_dispatch:
 
-permissions:
-  actions: write
-  contents: read
-  pull-requests: read
+permissions: {}
 
 jobs:
   retry-mature-updates:
+    permissions:
+      actions: write
+      pull-requests: read
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Retry only minimum-release-age failures after 24 hours
         env:

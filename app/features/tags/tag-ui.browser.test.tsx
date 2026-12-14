@@ -20,10 +20,22 @@ afterEach(() => {
 
 const tag = { id: "tag-1", name: "仕事" };
 
+function suggestions(all: (typeof tag)[] = []) {
+  return { all, byCategory: {} };
+}
+
+function savedTagsResponse(tags: (typeof tag)[]) {
+  return Response.json({ tags, tagSuggestions: suggestions(tags) });
+}
+
 describe("タグUI", () => {
   it("Tabで候補へ移動しEnterで選択できる", async () => {
     mount(
-      <TagInput availableTags={[tag]} inputId="tags" suggestedTags={[tag]} />,
+      <TagInput
+        availableTags={[tag]}
+        inputId="tags"
+        tagSuggestions={suggestions([tag])}
+      />,
     );
 
     const input = page.getByRole("combobox");
@@ -49,7 +61,7 @@ describe("タグUI", () => {
       <TagInput
         availableTags={[...suggestedTags, { id: "other", name: "検索対象" }]}
         inputId="tags"
-        suggestedTags={suggestedTags}
+        tagSuggestions={suggestions(suggestedTags)}
       />,
     );
 
@@ -76,8 +88,34 @@ describe("タグUI", () => {
     await expect.element(page.getByRole("listbox")).not.toBeInTheDocument();
   });
 
+  it("カテゴリー内に候補がなくても全タグから検索でき、入力を消すと候補がなくなる", async () => {
+    mount(
+      <TagInput
+        availableTags={[tag]}
+        categoryId="empty"
+        inputId="tags"
+        tagSuggestions={suggestions([tag])}
+      />,
+    );
+    const input = page.getByRole("combobox");
+    await input.click();
+    await expect.element(page.getByRole("listbox")).not.toBeInTheDocument();
+    await input.fill("仕事");
+    await expect
+      .element(page.getByRole("option", { name: "#仕事", exact: true }))
+      .toBeInTheDocument();
+    await input.fill("");
+    await expect.element(page.getByRole("listbox")).not.toBeInTheDocument();
+  });
+
   it("タグ辞書が空でも入力値を新しいタグ候補として表示し、チップ化できる", async () => {
-    mount(<TagInput availableTags={[]} inputId="tags" />);
+    mount(
+      <TagInput
+        availableTags={[]}
+        inputId="tags"
+        tagSuggestions={suggestions()}
+      />,
+    );
 
     await page.getByRole("combobox").fill("windows");
     await expect
@@ -102,6 +140,7 @@ describe("タグUI", () => {
       <TagInput
         availableTags={[tag, { id: "tag-2", name: "あとで" }]}
         inputId="tags"
+        tagSuggestions={suggestions()}
       />,
     );
 
@@ -119,7 +158,13 @@ describe("タグUI", () => {
   });
 
   it("既存タグと完全一致する入力では新規候補を表示しない", async () => {
-    mount(<TagInput availableTags={[tag]} inputId="tags" />);
+    mount(
+      <TagInput
+        availableTags={[tag]}
+        inputId="tags"
+        tagSuggestions={suggestions()}
+      />,
+    );
 
     await page.getByRole("combobox").fill("仕事");
 
@@ -137,7 +182,12 @@ describe("タグUI", () => {
 
   it("選択済みタグと完全一致する入力では候補を消し、タグをハイライトする", async () => {
     mount(
-      <TagInput availableTags={[tag]} initialTags={[tag]} inputId="tags" />,
+      <TagInput
+        availableTags={[tag]}
+        initialTags={[tag]}
+        inputId="tags"
+        tagSuggestions={suggestions()}
+      />,
     );
 
     await page.getByRole("combobox").fill("仕事");
@@ -179,7 +229,6 @@ describe("タグUI", () => {
         />
         <MemoTagEditor
           availableTags={[categoryTag, allTag, pageTag]}
-          suggestedTags={[pageTag]}
           tagSuggestions={{
             all: [allTag],
             byCategory: { "category-1": [categoryTag] },
@@ -235,7 +284,6 @@ describe("タグUI", () => {
           </button>
           <MemoTagEditor
             availableTags={availableTags}
-            suggestedTags={suggestedTags}
             tagSuggestions={{ all: suggestedTags, byCategory: {} }}
           />
         </div>,
@@ -280,7 +328,6 @@ describe("タグUI", () => {
     document.body.appendChild(container);
     const renderPage = (
       memoTags: (typeof tag)[],
-      suggestedTags: (typeof tag)[],
       tagSuggestions: {
         all: (typeof tag)[];
         byCategory: Record<string, (typeof tag)[]>;
@@ -308,14 +355,13 @@ describe("タグUI", () => {
             availableTags={[tag, tag2]}
             listPath="/categories/category-1"
             query={{ sort: "asc", page: 3, type: "link" }}
-            suggestedTags={suggestedTags}
             tagSuggestions={tagSuggestions}
           />
         </div>,
         container,
       );
 
-    renderPage([tag], [tag, tag2], {
+    renderPage([tag], {
       all: [tag, tag2],
       byCategory: {},
     });
@@ -346,7 +392,7 @@ describe("タグUI", () => {
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     await expect.poll(() => navigation.reload.mock.calls.length).toBe(1);
 
-    renderPage([], [], { all: [], byCategory: {} });
+    renderPage([], { all: [], byCategory: {} });
     await page.getByRole("button", { name: "タグを編集: テストメモ" }).click();
     await page.getByRole("dialog").getByRole("combobox").click();
     await expect.element(page.getByRole("listbox")).not.toBeInTheDocument();
@@ -369,7 +415,7 @@ describe("タグUI", () => {
             tags: [],
           }}
         />
-        <MemoTagEditor availableTags={[]} />
+        <MemoTagEditor availableTags={[]} tagSuggestions={suggestions()} />
       </div>,
     );
 
@@ -392,7 +438,7 @@ describe("タグUI", () => {
     const fetchMock = vi
       .spyOn(window, "fetch")
       .mockResolvedValue(
-        Response.json({ tags: [{ id: "tag-new", name: "windows" }] }),
+        savedTagsResponse([{ id: "tag-new", name: "windows" }]),
       );
     mount(
       <div>
@@ -410,7 +456,7 @@ describe("タグUI", () => {
             tags: [],
           }}
         />
-        <MemoTagEditor availableTags={[]} />
+        <MemoTagEditor availableTags={[]} tagSuggestions={suggestions()} />
       </div>,
     );
 
@@ -436,7 +482,7 @@ describe("タグUI", () => {
     const tagAb = { id: "tag-ab", name: "ab" };
     const fetchMock = vi
       .spyOn(window, "fetch")
-      .mockResolvedValue(Response.json({ tags: [tagA, tagAb] }));
+      .mockResolvedValue(savedTagsResponse([tagA, tagAb]));
     const container = document.createElement("div");
     document.body.appendChild(container);
     const renderPage = (tags: (typeof tagA)[]) =>
@@ -462,7 +508,10 @@ describe("タグUI", () => {
               tags,
             }}
           />
-          <MemoTagEditor availableTags={tags} />
+          <MemoTagEditor
+            availableTags={tags}
+            tagSuggestions={suggestions(tags)}
+          />
         </div>,
         container,
       );
@@ -509,7 +558,7 @@ describe("タグUI", () => {
     const serverTag = { id: "tag-server", name: "再取得したタグ" };
     const fetchMock = vi
       .spyOn(window, "fetch")
-      .mockResolvedValue(Response.json({ tags: [savedTag] }));
+      .mockResolvedValue(savedTagsResponse([savedTag]));
     const container = document.createElement("div");
     document.body.appendChild(container);
     const renderMemo = (tags: (typeof serverTag)[]) =>
@@ -529,7 +578,10 @@ describe("タグUI", () => {
               tags,
             }}
           />
-          <MemoTagEditor availableTags={[...tags]} />
+          <MemoTagEditor
+            availableTags={[...tags]}
+            tagSuggestions={suggestions(tags)}
+          />
         </div>,
         container,
       );
@@ -563,7 +615,7 @@ describe("タグUI", () => {
     const savedTag = { id: "tag-saved-failure", name: "保存済みタグ" };
     const fetchMock = vi
       .spyOn(window, "fetch")
-      .mockResolvedValue(Response.json({ tags: [savedTag] }));
+      .mockResolvedValue(savedTagsResponse([savedTag]));
     navigation.reload.mockRejectedValueOnce(new Error("reload failed"));
     mount(
       <div>
@@ -581,7 +633,7 @@ describe("タグUI", () => {
             tags: [],
           }}
         />
-        <MemoTagEditor availableTags={[]} />
+        <MemoTagEditor availableTags={[]} tagSuggestions={suggestions()} />
       </div>,
     );
 
@@ -607,7 +659,7 @@ describe("タグUI", () => {
   });
 
   it("選択中のタグを外すとカードを除き0件表示へ切り替える", async () => {
-    vi.spyOn(window, "fetch").mockResolvedValue(Response.json({ tags: [] }));
+    vi.spyOn(window, "fetch").mockResolvedValue(savedTagsResponse([]));
     mount(
       <div>
         <div data-memo-list-grid>
@@ -638,6 +690,7 @@ describe("タグUI", () => {
           activeTagId={tag.id}
           availableTags={[tag]}
           query={{ sort: "desc", page: 1, tag: tag.id }}
+          tagSuggestions={suggestions([tag])}
         />
       </div>,
     );

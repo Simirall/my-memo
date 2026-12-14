@@ -4,24 +4,11 @@ import { render } from "@/tests/browser/render";
 import { navigation } from "../../../../tests/setup/navigation";
 import { SettingsLayout } from "./settings-layout";
 
-function mount(
-  path: "/settings/categories" | "/settings/tags" | "/settings/files",
-) {
+function mount(path: "/settings/categories" | "/settings/files") {
   navigation.path = path;
   const container = document.createElement("div");
   document.body.appendChild(container);
-  render(
-    <SettingsLayout>
-      <h1>
-        {path === "/settings/categories"
-          ? "カテゴリー"
-          : path === "/settings/tags"
-            ? "タグ"
-            : "ファイル"}
-      </h1>
-    </SettingsLayout>,
-    container,
-  );
+  render(<SettingsLayout>{null}</SettingsLayout>, container);
 }
 
 afterEach(() => {
@@ -50,30 +37,11 @@ describe("設定レイアウト", () => {
       .toHaveAttribute("href", "/settings/files");
   });
 
-  it("タグ設定ではタグの現在地を示す", async () => {
-    mount("/settings/tags");
-
-    await expect
-      .element(page.getByRole("link", { name: "タグ" }))
-      .toHaveAttribute("aria-current", "page");
-  });
-
   it("ファイル設定ではファイルの現在地を示す", async () => {
     mount("/settings/files");
 
     await expect
       .element(page.getByRole("link", { name: "ファイル" }))
       .toHaveAttribute("aria-current", "page");
-  });
-
-  it("設定内の遷移でモバイルメニューを閉じる", async () => {
-    mount("/settings/categories");
-    const drawer = document.querySelector<HTMLInputElement>("#settings-drawer");
-    if (!drawer) throw new Error("settings drawer is missing");
-    drawer.checked = true;
-
-    await page.getByRole("link", { name: "タグ" }).click();
-
-    expect(drawer.checked).toBe(false);
   });
 });

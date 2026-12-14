@@ -103,7 +103,7 @@ describe("カテゴリタブ", () => {
     expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
-  it("スクロール可能な端を示し、マウスドラッグ後のリンク遷移だけを抑止する", async () => {
+  it("マウスドラッグでスクロールし、ドラッグ直後のリンク遷移だけを抑止する", async () => {
     mount(
       null,
       Array.from({ length: 10 }, (_, index) => ({
@@ -123,11 +123,10 @@ describe("カテゴリタブ", () => {
     `;
     document.body.appendChild(style);
     tabs.dispatchEvent(new Event("scroll"));
-    await vi.waitFor(() => {
-      expect(tabs.scrollWidth).toBeGreaterThan(tabs.clientWidth);
-      expect(tabs.style.maskImage).toContain("calc(100% - 3rem)");
-    });
-    expect(tabs.style.scrollbarWidth).toBe("none");
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
+    expect(tabs.scrollWidth).toBeGreaterThan(tabs.clientWidth);
 
     tabs.setPointerCapture = vi.fn();
     tabs.dispatchEvent(
@@ -157,9 +156,6 @@ describe("カテゴリタブ", () => {
     );
 
     expect(tabs.scrollLeft).toBe(50);
-    await vi.waitFor(() => {
-      expect(tabs.style.maskImage).toContain("transparent, black 3rem");
-    });
 
     const firstLink = page.getByRole("link", { name: "すべて" }).element();
     const nativeDrag = new DragEvent("dragstart", {

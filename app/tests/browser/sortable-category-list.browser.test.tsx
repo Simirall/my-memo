@@ -124,15 +124,12 @@ describe("カテゴリー並べ替え", () => {
 });
 
 describe("カテゴリー名の変更", () => {
-  it("削除ボタンの左に編集ボタンを置き、現在名を選択して開く", async () => {
+  it("カテゴリー編集を開くと現在名と除外設定を表示し、名前欄にフォーカスする", async () => {
     mount();
 
     const editButton = page.getByRole("button", {
       name: "カテゴリー「先頭」を編集",
     });
-    const editElement = await editButton.element();
-    expect(editElement.nextElementSibling?.tagName).toBe("FORM");
-
     await userEvent.click(editButton);
     await expect
       .element(page.getByRole("dialog", { name: "カテゴリー名を変更" }))

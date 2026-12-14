@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import { render } from "@/tests/browser/render";
+import { navigation } from "../../../../../tests/setup/navigation";
 import MemoListControls from "./$memo-list-controls";
 import { MEMO_LIST_CONTROLS_OPEN_COOKIE } from "./memo-list-controls-state";
 
@@ -11,7 +12,7 @@ afterEach(() => {
 });
 
 describe("メモ一覧の並べ替え・絞り込み", () => {
-  it("URL条件を各selectへ反映し、現在のカテゴリを送信先にする", async () => {
+  it("絞り込み条件を保ったまま現在のカテゴリーの並び順を変更する", async () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
     render(
@@ -37,9 +38,6 @@ describe("メモ一覧の並べ替え・絞り込み", () => {
       .element(page.getByRole("combobox", { name: "作成時間" }))
       .toHaveValue("asc");
     await expect
-      .element(page.getByRole("combobox", { name: "種類" }))
-      .toHaveValue("ai");
-    await expect
       .element(page.getByRole("combobox", { name: "添付ファイル" }))
       .toHaveValue("with");
     await expect
@@ -55,25 +53,12 @@ describe("メモ一覧の並べ替え・絞り込み", () => {
     expect(document.querySelector("form")?.getAttribute("action")).toBe(
       "/categories/category-1",
     );
-  });
-
-  it("種類を通常メモ・リンク付きメモ・AI要約メモの順で表示する", () => {
-    const container = document.createElement("div");
-    document.body.appendChild(container);
-    render(
-      <MemoListControls
-        action="/"
-        query={{ sort: "desc", page: 1 }}
-        tags={[]}
-      />,
-      container,
+    await page
+      .getByRole("combobox", { name: "作成時間" })
+      .selectOptions("desc");
+    expect(navigation.push).toHaveBeenCalledWith(
+      "/categories/category-1?type=ai&attachment=with&tag=tag-1",
     );
-
-    expect(
-      Array.from(container.querySelectorAll("#memo-type option")).map(
-        (option) => option.textContent,
-      ),
-    ).toEqual(["指定なし", "通常メモ", "リンク付きメモ", "AI要約メモ"]);
   });
 
   it("開閉状態をCookieへ保存し、SSRから開いた状態を描画できる", async () => {

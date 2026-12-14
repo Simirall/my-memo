@@ -8,18 +8,14 @@ import {
 } from "@/features/attachments/model/attachment-constants";
 import { parseAttachmentUploadForm } from "@/features/attachments/server/attachment-upload";
 import { getAttachmentQuota } from "@/features/attachments/server/attachments";
-import { putR2ObjectWithKnownLength } from "@/features/attachments/server/r2-upload";
-import {
-  releaseAttachmentReservation,
-  releaseReservationsByKeys,
-  reserveAttachmentUpload,
-} from "@/features/attachments/server/upload-reservations";
+import { releaseReservationsByKeys } from "@/features/attachments/server/upload-reservations";
 import { memoAttachmentsTable, memosTable } from "@/schema";
 import {
   cleanupR2Keys,
   getEditAttachmentPrefix,
   isEditAttachmentToken,
 } from "../-lib/attachments";
+import { uploadMemoAttachment } from "../-lib/upload-memo-attachment";
 
 const attachmentsRoute = new Hono<{ Bindings: CloudflareBindings }>();
 
@@ -56,99 +52,35 @@ attachmentsRoute.post("/:id/edit-attachments", async (c) => {
     );
   }
   const token = `${getEditAttachmentPrefix(user.id, memoId)}${editId}/${crypto.randomUUID()}`;
-  const thumbnailToken = upload.thumbnail ? `${token}.thumbnail` : null;
-  const reservation = await reserveAttachmentUpload(c.env.MY_MEMO_D1, {
+  const result = await uploadMemoAttachment(c.env, {
     userId: user.id,
     memoId,
+    upload,
     r2Key: token,
-    thumbnailR2Key: thumbnailToken,
-    sizeBytes: upload.original.size,
+    mode: "edit",
   });
-  if (!reservation) {
-    return c.json(
-      { message: "添付容量またはファイル数の上限に達しました。" },
-      409,
-    );
-  }
-  try {
-    const object = await putR2ObjectWithKnownLength(
-      c.env.MY_MEMO_FILES,
+  if (!result.ok) return c.json({ message: result.message }, result.status);
+  const {
+    reservation,
+    object,
+    thumbnailR2Key: thumbnailToken,
+    thumbnailObject,
+  } = result;
+  return c.json({
+    attachment: {
+      reservationId: reservation.id,
       token,
-      upload.original.stream(),
-      upload.original.size,
-      {
-        httpMetadata: {
-          contentType: upload.contentType,
-        },
-      },
-    );
-    const thumbnailObject =
-      upload.thumbnail && thumbnailToken
-        ? await putR2ObjectWithKnownLength(
-            c.env.MY_MEMO_FILES,
-            thumbnailToken,
-            upload.thumbnail.stream(),
-            upload.thumbnail.size,
-            { httpMetadata: { contentType: upload.thumbnail.type } },
-          )
-        : null;
-    if (
-      object.size !== upload.original.size ||
-      (upload.thumbnail && thumbnailObject?.size !== upload.thumbnail.size)
-    ) {
-      await cleanupR2Keys(
-        c.env.MY_MEMO_FILES,
-        [token, thumbnailToken].filter((key): key is string => Boolean(key)),
-        {
-          event: "memo_edit_attachment_size_mismatch_cleanup_failed",
-          memoId,
-        },
-      );
-      await releaseAttachmentReservation(
-        c.env.MY_MEMO_D1,
-        user.id,
-        reservation.id,
-      );
-      return c.json({ message: "ファイルサイズを確認できませんでした。" }, 400);
-    }
-    return c.json({
-      attachment: {
-        reservationId: reservation.id,
-        token,
-        thumbnailToken,
-        thumbnailContentType: upload.thumbnail?.type ?? null,
-        thumbnailSizeBytes: thumbnailObject?.size ?? null,
-        fileName: upload.fileName,
-        contentType: upload.contentType,
-        sizeBytes: object.size,
-        mediaWidth: upload.mediaDimensions?.width ?? null,
-        mediaHeight: upload.mediaDimensions?.height ?? null,
-        etag: object.etag,
-      },
-    });
-  } catch (error) {
-    await cleanupR2Keys(
-      c.env.MY_MEMO_FILES,
-      [token, thumbnailToken].filter((key): key is string => Boolean(key)),
-      {
-        event: "memo_edit_attachment_upload_cleanup_failed",
-        memoId,
-      },
-    );
-    await releaseAttachmentReservation(
-      c.env.MY_MEMO_D1,
-      user.id,
-      reservation.id,
-    );
-    console.error(
-      JSON.stringify({
-        event: "memo_edit_attachment_upload_failed",
-        memoId,
-        errorType: error instanceof Error ? error.name : "UnknownError",
-      }),
-    );
-    return c.json({ message: "ファイルをアップロードできませんでした。" }, 502);
-  }
+      thumbnailToken,
+      thumbnailContentType: upload.thumbnail?.type ?? null,
+      thumbnailSizeBytes: thumbnailObject?.size ?? null,
+      fileName: upload.fileName,
+      contentType: upload.contentType,
+      sizeBytes: object.size,
+      mediaWidth: upload.mediaDimensions?.width ?? null,
+      mediaHeight: upload.mediaDimensions?.height ?? null,
+      etag: object.etag,
+    },
+  });
 });
 
 attachmentsRoute.post("/:id/edit-attachments/cleanup", async (c) => {
@@ -227,83 +159,15 @@ attachmentsRoute.post("/:id/attachments", async (c) => {
   }
 
   const r2Key = `users/${user.id}/memos/${memoId}/${crypto.randomUUID()}`;
-  const thumbnailR2Key = upload.thumbnail ? `${r2Key}.thumbnail` : null;
-  const reservation = await reserveAttachmentUpload(c.env.MY_MEMO_D1, {
+  const result = await uploadMemoAttachment(c.env, {
     userId: user.id,
     memoId,
-    r2Key,
-    thumbnailR2Key,
-    sizeBytes: declaredSize,
+    upload,
+    r2Key: r2Key,
+    mode: "direct",
   });
-  if (!reservation) {
-    return c.json(
-      { message: "添付容量またはファイル数の上限に達しました。" },
-      409,
-    );
-  }
-  const cleanup = async () => {
-    await cleanupR2Keys(
-      c.env.MY_MEMO_FILES,
-      [r2Key, thumbnailR2Key].filter((key): key is string => Boolean(key)),
-      {
-        event: "memo_attachment_cleanup_failed",
-        memoId,
-      },
-    );
-    await releaseAttachmentReservation(
-      c.env.MY_MEMO_D1,
-      user.id,
-      reservation.id,
-    );
-  };
-
-  let object: R2Object;
-  try {
-    object = await putR2ObjectWithKnownLength(
-      c.env.MY_MEMO_FILES,
-      r2Key,
-      upload.original.stream(),
-      declaredSize,
-      {
-        httpMetadata: {
-          contentType: upload.contentType,
-        },
-      },
-    );
-    if (upload.thumbnail && thumbnailR2Key) {
-      await putR2ObjectWithKnownLength(
-        c.env.MY_MEMO_FILES,
-        thumbnailR2Key,
-        upload.thumbnail.stream(),
-        upload.thumbnail.size,
-        { httpMetadata: { contentType: upload.thumbnail.type } },
-      );
-    }
-  } catch (error) {
-    await cleanup();
-    console.error(
-      JSON.stringify({
-        event: "memo_attachment_upload_failed",
-        memoId,
-        errorType: error instanceof Error ? error.name : "UnknownError",
-      }),
-    );
-    return c.json({ message: "ファイルをアップロードできませんでした。" }, 502);
-  }
-
-  if (object.size !== declaredSize) {
-    await cleanup();
-    console.error(
-      JSON.stringify({
-        event: "memo_attachment_size_mismatch",
-        memoId,
-        declaredSize,
-        actualSize: object.size,
-      }),
-    );
-    return c.json({ message: "ファイルサイズを確認できませんでした。" }, 400);
-  }
-
+  if (!result.ok) return c.json({ message: result.message }, result.status);
+  const { reservation, object, thumbnailR2Key, cleanup } = result;
   if (object.size > MAX_ATTACHMENT_BYTES) {
     await cleanup();
     return c.json({ message: "1ファイルは25 MiB以下にしてください。" }, 413);

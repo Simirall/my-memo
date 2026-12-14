@@ -1,6 +1,8 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
+    "app/waku.server.tsx",
+    "cloudflare.config.ts",
     "app/pages/**/*.{ts,tsx}",
     "app/pages.gen.ts",
     "app/style.css",
@@ -22,7 +24,6 @@
     "scripts/**/*.{js,mjs,ts}",
     "public/**/*.js"
   ],
-  "ignoreDependencies": ["cloudflare"],
-  "ignoreBinaries": ["actionlint", "gh"],
+  "ignoreBinaries": ["jactionlint"],
   "tags": ["-lintignore"]
 }

@@ -32,7 +32,7 @@ describe("メモのリストビュー", () => {
       <MemoListTable
         items={[memo]}
         listPath="/"
-        query={{ sort: "desc", page: 1 }}
+        query={{ sort: "asc", page: 3, type: "ai" }}
         returnTo="/?type=ai"
         showCategory
       />,
@@ -42,6 +42,9 @@ describe("メモのリストビュー", () => {
       .querySelector<HTMLElement>("[data-memo-list-view]")
       ?.removeAttribute("hidden");
 
+    await expect
+      .element(page.getByRole("link", { name: "仕事" }))
+      .toHaveAttribute("href", "/categories/category-1?sort=asc&type=ai");
     await expect
       .element(page.getByRole("link", { exact: true, name: "一覧のメモ" }))
       .toHaveAttribute("href", "https://example.com/article");

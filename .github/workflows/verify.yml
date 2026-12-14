@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# 同じ PR の古い検証だけを中止し、main のデプロイや手動実行は継続する。
+concurrency:
+  group: verify-caller-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   verify:
     name: verify
@@ -20,19 +25,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh extension install github/gh-actions-lock --pin v0.2.0
+          gh extension install github/gh-actions-lock --pin v0.5.1
           gh actions-lock --verify
       - uses: pnpm/action-setup@v6.1.1
         with:
           run_install: false
       - uses: actions/setup-node@v7.2.0
         with:
-          node-version: 24
+          node-version-file: mise.toml
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm run cf-typegen
       - run: pnpm exec tsc --noEmit
-      - run: pnpm exec biome check app scripts tests playwright.config.ts vitest.config.ts vitest.unit.config.ts vitest.browser.config.ts waku.config.ts package.json
+      - run: pnpm exec biome check app scripts tests cloudflare.config.ts playwright.config.ts vite.preview.config.ts vitest.config.ts vitest.unit.config.ts vitest.browser.config.ts waku.config.ts package.json
       - run: pnpm run test:all
         env:
           CI: true

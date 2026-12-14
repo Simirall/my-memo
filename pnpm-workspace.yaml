@@ -1,6 +1,16 @@
+storeDir: .pnpm-store
 allowBuilds:
   esbuild: true
   sharp: true
   workerd: true
 minimumReleaseAge: 4320
 minimumReleaseAgeStrict: true
+catalog:
+  hono: ^5.0.1
+overrides:
+  # worker.route() で同じ Hono 型を使う。Waku が Hono 5 に対応したら削除する。
+  "waku@1.0.0-rc.6>hono": "catalog:"
+  # drizzle-kit の旧ローダーだけ、開発サーバーの脆弱性を修正した esbuild に差し替える。
+  "@esbuild-kit/core-utils@3.3.2>esbuild": 0.25.12
+patchedDependencies:
+  waku@1.0.0-rc.6: patches/waku@1.0.0-rc.6.patch

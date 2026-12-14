@@ -1,6 +1,17 @@
+import { mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
+
+// Windows では長い一時パスが原因で Miniflare の D1 初期化に失敗する。
+if (process.platform === "win32") {
+  const shortTemp = path.join(import.meta.dirname, "node_modules", ".tmp");
+  if (shortTemp.length < tmpdir().length) {
+    mkdirSync(shortTemp, { recursive: true });
+    process.env.TEMP = shortTemp;
+  }
+}
 
 export default defineConfig({
   resolve: {

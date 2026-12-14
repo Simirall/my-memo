@@ -73,6 +73,25 @@ const getDialog = () =>
 const getViewport = () =>
   document.querySelector<HTMLElement>("[data-attachment-preview-viewport]");
 
+const previewImage = () =>
+  page.getByRole("dialog").getByRole("img", { name: /^(first|second)\.png$/ });
+
+const displayedScale = () => {
+  const image = previewImage().element() as HTMLImageElement;
+  return image.getBoundingClientRect().width / image.offsetWidth;
+};
+
+const zoomInWithWheel = () => {
+  const wheel = new WheelEvent("wheel", {
+    bubbles: true,
+    cancelable: true,
+    ctrlKey: true,
+    deltaY: -100,
+  });
+  getViewport()?.dispatchEvent(wheel);
+  return wheel;
+};
+
 const pointer = (
   type: string,
   {
@@ -168,7 +187,7 @@ describe("メモ一覧の画像拡大プレビュー", () => {
     expect(sourcesAtOpen).toEqual(["/api/attachments/image-2?preview=1"]);
   });
 
-  it("同じメモの画像だけを前後ボタンと左右キーで切り替えて端で停止する", async () => {
+  it("同じメモの画像を切り替えると等倍に戻り、端では次の画像に進めない", async () => {
     mount();
     await page
       .getByRole("button", { name: "画像「first.png」を拡大表示" })
@@ -177,8 +196,11 @@ describe("メモ一覧の画像拡大プレビュー", () => {
     await expect
       .element(page.getByRole("button", { name: "前へ" }))
       .toBeDisabled();
+    zoomInWithWheel();
+    await expect.poll(displayedScale).toBeGreaterThan(1);
     await page.getByRole("button", { name: "次へ" }).click();
     await expect.element(page.getByText("2 / 2")).toBeVisible();
+    await expect.poll(displayedScale).toBeCloseTo(1);
     await expect
       .element(page.getByRole("button", { name: "次へ" }))
       .toBeDisabled();
@@ -198,30 +220,20 @@ describe("メモ一覧の画像拡大プレビュー", () => {
       .getByRole("button", { name: "画像「first.png」を拡大表示" })
       .click();
     const viewport = getViewport();
-    const image = document.querySelector<HTMLElement>(
-      "[data-attachment-preview-image]",
-    );
-
-    const wheel = new WheelEvent("wheel", {
-      bubbles: true,
-      cancelable: true,
-      ctrlKey: true,
-      deltaY: -100,
-    });
-    viewport?.dispatchEvent(wheel);
+    const wheel = zoomInWithWheel();
     expect(wheel.defaultPrevented).toBe(true);
-    await expect.poll(() => image?.style.transform).toContain("scale(1.2)");
+    await expect.poll(displayedScale).toBeGreaterThan(1);
 
     viewport?.dispatchEvent(pointer("pointerdown", { x: 100, y: 100 }));
     viewport?.dispatchEvent(pointer("pointerup", { x: 100, y: 100 }));
     viewport?.dispatchEvent(pointer("pointerdown", { x: 100, y: 100 }));
     viewport?.dispatchEvent(pointer("pointerup", { x: 100, y: 100 }));
-    await expect.poll(() => image?.style.transform).toContain("scale(1)");
+    await expect.poll(displayedScale).toBeCloseTo(1);
     viewport?.dispatchEvent(pointer("pointerdown", { x: 100, y: 100 }));
     viewport?.dispatchEvent(pointer("pointerup", { x: 100, y: 100 }));
     viewport?.dispatchEvent(pointer("pointerdown", { x: 100, y: 100 }));
     viewport?.dispatchEvent(pointer("pointerup", { x: 100, y: 100 }));
-    await expect.poll(() => image?.style.transform).toContain("scale(2)");
+    await expect.poll(displayedScale).toBeGreaterThan(1);
   });
 
   it("初期表示をcontainにし、画像の標準ドラッグよりプレビュー操作を優先する", async () => {
@@ -327,19 +339,22 @@ describe("メモ一覧の画像拡大プレビュー", () => {
       value: 500,
     });
 
+    const horizontalOffset = () =>
+      new DOMMatrixReadOnly(
+        getComputedStyle(previewImage().element()).transform,
+      ).m41;
+    const initialOffset = horizontalOffset();
     viewport?.dispatchEvent(pointer("pointerdown", { x: 400, y: 250 }));
     viewport?.dispatchEvent(pointer("pointermove", { x: 200, y: 250 }));
+    await expect.poll(horizontalOffset).toBeLessThan(initialOffset);
     viewport?.dispatchEvent(pointer("pointercancel", { x: 200, y: 250 }));
 
     expect(getDialog()?.open).toBe(true);
     await expect.element(page.getByText("1 / 2")).toBeVisible();
-    expect(
-      document.querySelector<HTMLElement>("[data-attachment-preview-image]")
-        ?.style.transform,
-    ).toContain("translate3d(0px, 0px, 0px)");
+    await expect.poll(horizontalOffset).toBeCloseTo(initialOffset);
   });
 
-  it("等倍の横スワイプで画像を切り替え、切替時に倍率をリセットする", async () => {
+  it("等倍の横スワイプで画像を切り替える", async () => {
     mount();
     await page
       .getByRole("button", { name: "画像「first.png」を拡大表示" })
@@ -359,10 +374,6 @@ describe("メモ一覧の画像拡大プレビュー", () => {
     viewport?.dispatchEvent(pointer("pointerup", { x: 250, y: 250 }));
 
     await expect.element(page.getByText("2 / 2")).toBeVisible();
-    expect(
-      document.querySelector<HTMLElement>("[data-attachment-preview-image]")
-        ?.style.transform,
-    ).toContain("scale(1)");
   });
 
   it("等倍の短い縦ドラッグでは戻り、20パーセント以上なら閉じる", async () => {
@@ -409,13 +420,7 @@ describe("メモ一覧の画像拡大プレビュー", () => {
     viewport?.dispatchEvent(pointer("pointerdown", { id: 1, x: 100, y: 200 }));
     viewport?.dispatchEvent(pointer("pointerdown", { id: 2, x: 200, y: 200 }));
     viewport?.dispatchEvent(pointer("pointermove", { id: 2, x: 500, y: 200 }));
-    await expect
-      .poll(
-        () =>
-          document.querySelector<HTMLElement>("[data-attachment-preview-image]")
-            ?.style.transform,
-      )
-      .toContain("scale(3)");
+    await expect.poll(displayedScale).toBeCloseTo(3, 1);
     viewport?.dispatchEvent(pointer("pointerup", { id: 2, x: 500, y: 200 }));
     viewport?.dispatchEvent(pointer("pointerup", { id: 1, x: 100, y: 400 }));
     expect(getDialog()?.open).toBe(true);

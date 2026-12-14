@@ -28,12 +28,10 @@ const mergeTags = (...groups: ReadonlyArray<ReadonlyArray<Tag>>): Tag[] => {
 export default function MemoTagEditor({
   availableTags,
   tagSuggestions,
-  suggestedTags = [],
 }: {
   activeTagId?: string;
   availableTags: ReadonlyArray<Tag>;
-  tagSuggestions?: TagSuggestions;
-  suggestedTags?: ReadonlyArray<Tag>;
+  tagSuggestions: TagSuggestions;
   listPath?: string;
   query?: MemoListQuery;
 }) {
@@ -41,7 +39,6 @@ export default function MemoTagEditor({
   const [target, setTarget] = useState<MemoTagTarget | null>(null);
   const [draft, setDraft] = useState<Tag[]>([]);
   const [localTags, setLocalTags] = useState<Tag[]>([]);
-  const [localSuggestedTags, setLocalSuggestedTags] = useState<Tag[]>([]);
   const [localTagSuggestions, setLocalTagSuggestions] =
     useState<TagSuggestions>();
   const [error, setError] = useState<string>();
@@ -52,12 +49,6 @@ export default function MemoTagEditor({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const knownTags = mergeTags(availableTags, localTags);
   const effectiveTagSuggestions = localTagSuggestions ?? tagSuggestions;
-  const baseSuggestions = target?.categoryId
-    ? effectiveTagSuggestions
-      ? (effectiveTagSuggestions.byCategory[target.categoryId] ?? [])
-      : suggestedTags
-    : (effectiveTagSuggestions?.all ?? suggestedTags);
-  const knownSuggestions = mergeTags(baseSuggestions, localSuggestedTags);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -115,32 +106,23 @@ export default function MemoTagEditor({
         },
         body: JSON.stringify({ tags: draft.map((tag) => tag.name) }),
       });
-      const payload = (await response.json()) as {
-        message?: string;
-        tags?: Tag[];
-        tagSuggestions?: TagSuggestions;
-      };
-      if (!response.ok || !payload.tags) {
-        setError(payload.message ?? "タグを保存できませんでした。");
+      const payload = (await response.json()) as
+        | { tags: Tag[]; tagSuggestions: TagSuggestions }
+        | { message?: string };
+      if (!response.ok || !("tags" in payload)) {
+        setError(
+          ("message" in payload && payload.message) ||
+            "タグを保存できませんでした。",
+        );
         return;
       }
 
-      setLocalTags((currentTags) =>
-        mergeTags(currentTags, draft, payload.tags ?? []),
-      );
-      if (payload.tagSuggestions) {
-        setLocalTagSuggestions(payload.tagSuggestions);
-        setLocalSuggestedTags([]);
-      } else {
-        setLocalSuggestedTags((currentTags) =>
-          mergeTags(currentTags, payload.tags ?? []),
-        );
-      }
+      setLocalTags((currentTags) => mergeTags(currentTags, payload.tags));
+      setLocalTagSuggestions(payload.tagSuggestions);
       savedTags.current.set(target.id, payload.tags);
       try {
         await router.reload();
         setLocalTags([]);
-        setLocalSuggestedTags([]);
         setLocalTagSuggestions(undefined);
         savedTags.current.clear();
         dialogRef.current?.close();
@@ -182,11 +164,12 @@ export default function MemoTagEditor({
           Tags
           <TagInput
             availableTags={knownTags}
+            categoryId={target?.categoryId}
             initialTags={draft}
             inputId="edit-memo-tags"
             key={resetKey}
             onTagsChange={setDraft}
-            suggestedTags={knownSuggestions}
+            tagSuggestions={effectiveTagSuggestions}
           />
         </label>
         {error && (

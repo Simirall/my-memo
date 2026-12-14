@@ -109,13 +109,10 @@ export function MemoClassificationInput({
           </label>
           <TagInput
             availableTags={availableTags}
+            categoryId={categoryId}
             inputId={`${prefix}-tags`}
             onTagsChange={onTags}
-            suggestedTags={
-              categoryId
-                ? (tagSuggestions.byCategory[categoryId] ?? [])
-                : tagSuggestions.all
-            }
+            tagSuggestions={tagSuggestions}
             value={tags}
           />
         </fieldset>

@@ -3,7 +3,10 @@ import { type SyntheticEvent, useEffect, useRef } from "react";
 import { AppLink } from "@/components/app-link";
 import { useAppRouter } from "@/components/navigation";
 
-import type { MemoListQuery } from "@/features/memos/list/query/memo-list-query";
+import {
+  type MemoListQuery,
+  memoListFilterUrl,
+} from "@/features/memos/list/query/memo-list-query";
 import type { Tag } from "@/features/tags/model/tags";
 import { MEMO_LIST_CONTROLS_OPEN_COOKIE } from "./memo-list-controls-state";
 
@@ -107,18 +110,8 @@ export default function MemoListControls({
     const form = select.form;
     if (!form) return;
 
-    const searchParams = new URLSearchParams();
-    new FormData(form).forEach((value, name) => {
-      if (
-        typeof value === "string" &&
-        value &&
-        (name !== "sort" || value !== "desc")
-      ) {
-        searchParams.set(name, value);
-      }
-    });
-    const search = searchParams.toString();
-    void router.push(search ? `${action}?${search}` : action);
+    const tagIds = new Set(tags.map((tag) => tag.id));
+    void router.push(memoListFilterUrl(action, new FormData(form), tagIds));
   };
 
   return (

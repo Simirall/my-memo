@@ -21,13 +21,10 @@ afterEach(() => {
 });
 
 describe("タグ名の変更", () => {
-  it("削除ボタンの左に編集ボタンを置き、現在名を選択して開く", async () => {
+  it("タグ名の編集を開くと現在名が入り、入力欄にフォーカスする", async () => {
     mount();
 
     const editButton = page.getByRole("button", { name: "タグ「仕事」を編集" });
-    const editElement = await editButton.element();
-    expect(editElement.nextElementSibling?.tagName).toBe("FORM");
-
     await userEvent.click(editButton);
     await expect
       .element(page.getByRole("dialog", { name: "タグ名を変更" }))

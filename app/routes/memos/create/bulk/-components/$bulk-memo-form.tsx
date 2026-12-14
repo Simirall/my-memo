@@ -321,6 +321,7 @@ export default function BulkMemoForm({
                       </label>
                       <TagInput
                         availableTags={tags}
+                        categoryId={row.categoryId}
                         compact
                         initialTags={row.tags}
                         inputId={`${row.id}-tags`}
@@ -335,11 +336,7 @@ export default function BulkMemoForm({
                           })
                         }
                         queryValue={row.tagQuery}
-                        suggestedTags={
-                          row.categoryId
-                            ? (tagSuggestions.byCategory[row.categoryId] ?? [])
-                            : tagSuggestions.all
-                        }
+                        tagSuggestions={tagSuggestions}
                         value={row.tags}
                       />
                     </fieldset>

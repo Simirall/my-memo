@@ -576,6 +576,36 @@ describe("メモ作成フォーム", () => {
     expect(second.defaultPrevented).toBe(true);
   });
 
+  it("一覧の再選択で候補を入れ替え、容量内のファイルだけ保存できる", async () => {
+    vi.spyOn(window, "fetch").mockImplementation(async () =>
+      Response.json({
+        used: 0,
+        limit: 3,
+        remaining: 3,
+        maxFileBytes: 10,
+        maxFilesPerMemo: 5,
+      }),
+    );
+    mount(<AttachmentManager memoId="memo-1" />);
+    const input = page.getByLabelText("追加するファイル");
+    await input.upload(new File(["old"], "old.txt"));
+    await expect.element(page.getByText("old.txt・3 B")).toBeVisible();
+    await input.upload([
+      new File(["1234"], "over.txt"),
+      new File(["123"], "fits.txt"),
+    ]);
+    await expect.element(page.getByText("fits.txt・3 B")).toBeVisible();
+    await expect
+      .element(page.getByText("old.txt・3 B"))
+      .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("status"))
+      .toHaveTextContent("1件を追加予定にしました。（添付容量超過1件）");
+    await expect
+      .element(page.getByRole("button", { name: "添付を保存" }))
+      .toBeEnabled();
+  });
+
   it("ファイル選択で複数件を選べ、続けて選択しても追加予定を保持する", async () => {
     vi.spyOn(window, "fetch").mockImplementation(async () =>
       Response.json({
@@ -583,7 +613,7 @@ describe("メモ作成フォーム", () => {
         limit: 524_288_000,
         remaining: 524_288_000,
         maxFileBytes: 26_214_400,
-        maxFilesPerMemo: 5,
+        maxFilesPerMemo: 3,
       }),
     );
     mount(<CreateMemoForm categories={[]} />);
@@ -597,9 +627,13 @@ describe("メモ作成フォーム", () => {
     await expect.element(page.getByText("second.txt・6 B")).toBeVisible();
     await expect.element(input).toHaveValue("");
 
-    await input.upload(
+    await input.upload([
       new File(["third"], "third.txt", { type: "text/plain" }),
-    );
+      new File(["extra"], "extra.txt"),
+    ]);
+    await expect
+      .element(page.getByRole("status"))
+      .toHaveTextContent("1件を追加予定にしました。（添付件数超過1件）");
     await expect.element(page.getByText("first.txt・5 B")).toBeVisible();
     await expect.element(page.getByText("second.txt・6 B")).toBeVisible();
     await expect.element(page.getByText("third.txt・5 B")).toBeVisible();
@@ -609,6 +643,35 @@ describe("メモ作成フォーム", () => {
       .element(page.getByText("first.txt・5 B"))
       .not.toBeInTheDocument();
     await expect.element(page.getByText("second.txt・6 B")).toBeVisible();
+  });
+
+  it("再選択した全件が上限超過でも先に追加したファイルを残して作成を送信できる", async () => {
+    vi.spyOn(window, "fetch").mockImplementation(async (url) =>
+      String(url) === "/api/attachments/quota"
+        ? Response.json({
+            used: 0,
+            limit: 3,
+            remaining: 3,
+            maxFileBytes: 10,
+            maxFilesPerMemo: 1,
+          })
+        : Response.json({ message: "作成リクエストを受信" }, { status: 400 }),
+    );
+    mount(<CreateMemoForm categories={[]} />);
+    const input = page.getByLabelText("追加するファイル");
+    await input.upload(new File(["abc"], "first.txt"));
+    await expect.element(page.getByText("first.txt・3 B")).toBeVisible();
+    await input.upload(new File(["x"], "extra.txt"));
+    await expect
+      .element(page.getByRole("status"))
+      .toHaveTextContent("ファイルを追加できませんでした。（添付件数超過1件）");
+    await page.getByRole("textbox", { name: "タイトル" }).fill("title");
+    await page.getByRole("textbox", { name: "本文" }).fill("content");
+    await page.getByRole("button", { name: "メモを作成" }).click();
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("作成リクエストを受信");
+    await expect.element(page.getByText("first.txt・3 B")).toBeVisible();
   });
 
   it("メモ件数の上限到達時に入力内容を保持してエラーを通知する", async () => {
@@ -928,6 +991,85 @@ describe("メモ作成フォーム", () => {
       .element(page.getByRole("textbox", { name: "要約するページのURL" }))
       .toHaveValue("https://example.com/article");
     expect(window.sessionStorage.getItem(SHARE_STORAGE_KEY)).toBeNull();
+  });
+});
+
+describe.each(["通信失敗", "サーバー拒否"])("添付の2件目で%s", (failure) => {
+  async function selectThreeFiles() {
+    const sent: string[] = [];
+    vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/attachments/quota"))
+        return Response.json({
+          used: 0,
+          remaining: 100,
+          limit: 100,
+          maxFileBytes: 100,
+          maxFilesPerMemo: 5,
+        });
+      if (url.endsWith("/api/memos/create"))
+        return Response.json({ memoId: "memo-1" });
+      if (!url.endsWith("/api/memos/memo-1/attachments")) throw new Error(url);
+      if (!(init?.body instanceof FormData))
+        throw new Error("FormData が必要です");
+      const file = init.body.get("original");
+      if (!(file instanceof File)) throw new Error("原本が必要です");
+      sent.push(file.name);
+      if (file.name === "b.txt") {
+        if (failure === "通信失敗") throw new TypeError("offline");
+        return Response.json({ message: "容量不足" }, { status: 409 });
+      }
+      return Response.json({
+        attachment: {
+          id: file.name,
+          fileName: file.name,
+          contentType: "text/plain",
+          sizeBytes: 1,
+        },
+      });
+    });
+    await page
+      .getByLabelText("追加するファイル")
+      .upload(
+        ["a.txt", "b.txt", "c.txt"].map(
+          (name) => new File(["x"], name, { type: "text/plain" }),
+        ),
+      );
+    await expect.element(page.getByText("c.txt・1 B")).toBeVisible();
+    return sent;
+  }
+  it("作成は後続を送り失敗分だけ再試行する", async () => {
+    mount(<CreateMemoForm categories={[]} />);
+    await page.getByRole("textbox", { name: "タイトル" }).fill("添付");
+    const sent = await selectThreeFiles();
+    await page.getByRole("button", { name: "メモを作成" }).click();
+    const retry = page.getByRole("button", { name: "残りの添付を再試行" });
+    await expect.element(retry).toBeEnabled();
+    expect(sent).toEqual(["a.txt", "b.txt", "c.txt"]);
+    await retry.click();
+    await expect.element(retry).toBeEnabled();
+    expect(sent).toEqual(["a.txt", "b.txt", "c.txt", "b.txt"]);
+  });
+  it("一覧は通信失敗時だけ停止し選択を解除する", async () => {
+    mount(<AttachmentManager memoId="memo-1" />);
+    const sent = await selectThreeFiles();
+    const save = page.getByRole("button", { name: "添付を保存" });
+    await save.click();
+    const interrupted = failure === "通信失敗";
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent(
+        interrupted
+          ? "通信に失敗しました。もう一度お試しください。"
+          : "b.txt: 容量不足",
+      );
+    expect(sent).toEqual(
+      interrupted ? ["a.txt", "b.txt"] : ["a.txt", "b.txt", "c.txt"],
+    );
+    await expect.element(save).not.toBeInTheDocument();
+    await expect
+      .element(page.getByLabelText("追加するファイル"))
+      .toHaveValue("");
   });
 });
 

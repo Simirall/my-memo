@@ -28,6 +28,7 @@ function mount(node: Parameters<typeof render>[0]) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   render(node, container);
+  return container;
 }
 
 afterEach(() => {
@@ -124,10 +125,15 @@ describe("メモ表示", () => {
     expect(document.querySelector("[data-link-preview-image]")).toBeNull();
   });
 
-  it("本文がない場合は本文領域を表示しない", async () => {
-    mount(<Memo memo={{ ...memo, content: null }} />);
+  it("本文がなくなってもカードにタイトルを表示する", async () => {
+    const container = mount(<Memo memo={memo} />);
+    const content = page.elementLocator(container).getByText("本文", {
+      exact: true,
+    });
+    await expect.element(content).toBeVisible();
+    render(<Memo memo={{ ...memo, content: null }} />, container);
 
-    expect(document.querySelector("[data-memo-content]")).toBeNull();
+    await expect.element(content).not.toBeInTheDocument();
     await expect
       .element(page.getByRole("heading", { name: "テストメモ" }))
       .toBeVisible();
@@ -156,18 +162,18 @@ describe("メモ表示", () => {
   it("添付ファイルがない一覧カードでは見出しを表示しない", async () => {
     mount(<Memo memo={memo} />);
 
-    expect(
-      document.querySelector('[data-attachment-manager="memo-1"] h3'),
-    ).toBeNull();
+    await expect
+      .element(page.getByRole("heading", { name: "添付ファイル", exact: true }))
+      .not.toBeInTheDocument();
   });
 
-  it("全件表示ではカテゴリをfolder-open付きテキストで表示する", async () => {
-    mount(<Memo memo={memo} />);
+  it("カテゴリリンクは条件を保って先頭に戻る", async () => {
+    mount(<Memo memo={memo} query={{ sort: "asc", page: 3, type: "ai" }} />);
 
     const categoryLink = page.getByRole("link", { name: "仕事" });
     await expect
       .element(categoryLink)
-      .toHaveAttribute("href", "/categories/category-1");
+      .toHaveAttribute("href", "/categories/category-1?sort=asc&type=ai");
   });
 
   it("カテゴリ表示中はメモ内のカテゴリ表示を隠す", async () => {

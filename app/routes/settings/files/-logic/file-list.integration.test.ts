@@ -191,7 +191,8 @@ describe("ファイル一覧取得", () => {
         "<script>alert(1)</script> **本文** [リンク](https://example.com)",
       ),
     ).toBe("alert(1) 本文 リンク");
-    expect(getMemoExcerpt("あ".repeat(161), 160)).toHaveLength(161);
+    const prefix = "あ".repeat(160);
+    expect(getMemoExcerpt(`${prefix}い`, 160)).toBe(`${prefix}…`);
   });
 
   it("本文がない場合は空の抜粋を返す", () => {

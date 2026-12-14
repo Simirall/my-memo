@@ -102,7 +102,7 @@ describe("メモの一括入力", () => {
     await expect.element(row(3)).toBeInTheDocument();
   });
 
-  it("手動追加した空行を重複させず、自動・手動とも30行を超えない", async () => {
+  it("空行を重複させず、自動・手動の追加を30行で止め、上限でも行を削除できる", async () => {
     mount();
     await addRow();
     await title(1).fill("手動追加前の行");
@@ -115,6 +115,10 @@ describe("メモの一括入力", () => {
     await expect
       .element(page.getByRole("button", { name: "行を追加", exact: true }))
       .toBeDisabled();
+    await page
+      .getByRole("button", { name: "メモ30の行を削除", exact: true })
+      .click();
+    await expect.element(row(30)).not.toBeInTheDocument();
   });
 
   it.each(["本文", "URL", "カテゴリー", "タグ"])(
@@ -133,7 +137,8 @@ describe("メモの一括入力", () => {
       await expect.element(row(3)).not.toBeInTheDocument();
     },
   );
-  it("番号だけ表示し、行を追加・削除でき、30行を上限にする", async () => {
+
+  it("初期表示では番号列を表示し、状態列と状態通知を表示しない", async () => {
     mount();
     await expect
       .element(page.getByRole("columnheader", { name: "番号", exact: true }))
@@ -142,15 +147,6 @@ describe("メモの一括入力", () => {
       .element(page.getByRole("columnheader", { name: "状態", exact: true }))
       .not.toBeInTheDocument();
     await expect.element(page.getByRole("status")).not.toBeInTheDocument();
-    for (let index = 1; index < 30; index++) await addRow();
-    await expect.element(row(30)).toBeInTheDocument();
-    await expect
-      .element(page.getByRole("button", { name: "行を追加", exact: true }))
-      .toBeDisabled();
-    await page
-      .getByRole("button", { name: "メモ30の行を削除", exact: true })
-      .click();
-    await expect.element(row(30)).not.toBeInTheDocument();
   });
 
   it("空行を無視し、失敗をトーストで通知して正常な行を保存する", async () => {

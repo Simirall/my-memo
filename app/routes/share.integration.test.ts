@@ -24,7 +24,7 @@ describe("共有受信のmultipart本文解析", () => {
     expect((body.files as File).name).toBe("日本語.txt");
   });
 
-  it("匿名上限を超える本文をmultipart全量解析前に中断する", async () => {
+  it("申告サイズが匿名上限を超える場合は先に拒否する", async () => {
     const request = new Request("https://example.test/share", {
       method: "POST",
       body: new Uint8Array(MAX_ANONYMOUS_SHARE_BYTES + 1),

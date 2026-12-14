@@ -3,17 +3,15 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type z from "zod";
 import { useAppRouter } from "@/components/navigation";
+import { selectAttachments } from "@/features/attachments/client/attachment-selection";
 import {
-  getAttachmentUploadBody,
   type PendingAttachmentUpload,
   prepareAttachmentUpload,
+  uploadMemoAttachment,
 } from "@/features/attachments/client/attachment-upload-client";
 import {
-  type ClipboardRejection,
-  formatClipboardRejections,
   getClipboardFiles,
   hasSupportedClipboardMedia,
-  selectClipboardMedia,
   shouldCaptureClipboardPaste,
 } from "@/features/attachments/client/clipboard-media";
 import type { GeneratedThumbnail } from "@/features/attachments/client/image-thumbnail";
@@ -22,9 +20,8 @@ import type { MediaDimensions } from "@/features/attachments/model/attachment-co
 import {
   formatAttachmentSize,
   getAttachmentPreviewKind,
-  MAX_ATTACHMENT_BYTES,
-  MAX_ATTACHMENTS_PER_MEMO,
 } from "@/features/attachments/model/attachment-constants";
+import type { AttachmentQuota } from "@/features/attachments/server/attachments";
 import type { categorySchema } from "@/features/categories/schema/category-schema";
 import { MemoClassificationInput } from "@/features/memos/input/memo-classification-input";
 import { getCreatedMemoListPath } from "@/features/memos/input/memo-create-navigation";
@@ -40,13 +37,6 @@ import {
 } from "@/features/sharing/model/share";
 import type { Tag, TagSuggestions } from "@/features/tags/model/tags";
 
-type AttachmentQuota = {
-  used: number;
-  limit: number | null;
-  remaining: number | null;
-  maxFileBytes: number;
-  maxFilesPerMemo: number;
-};
 type PendingAttachment = PendingAttachmentUpload & { id: string };
 type SharedPreparedMedia = {
   dimensions: MediaDimensions;
@@ -111,7 +101,7 @@ export default function CreateMemoForm({
   const sharedMediaAnalysisGeneration = useRef(0);
   const formRef = useRef<HTMLFormElement>(null);
   const contentRef = useRef<HTMLTextAreaElement>(null);
-  const clipboardPasteBusyRef = useRef(false);
+  const attachmentBusyRef = useRef(false);
   const clipboardPasteHandlerRef = useRef<
     | ((
         event: Pick<
@@ -259,6 +249,39 @@ export default function CreateMemoForm({
     return quota;
   };
 
+  const addFiles = async (selected: File[], source: "picker" | "clipboard") => {
+    if (attachmentBusyRef.current) return;
+    attachmentBusyRef.current = true;
+    setAttachmentError(undefined);
+    setAttachmentStatus(undefined);
+    setIsCheckingAttachments(true);
+    try {
+      const quota = await fetchAttachmentQuota();
+      const { accepted, status } = await selectAttachments(selected, {
+        source,
+        quota,
+        pending: files,
+      });
+      const pending = accepted.map((upload) => ({
+        ...upload,
+        id: crypto.randomUUID(),
+      }));
+      if (pending.length) setFiles((current) => [...current, ...pending]);
+      if (!pending.length && !files.length && source === "picker")
+        setAttachmentError(status);
+      else setAttachmentStatus(status);
+    } catch (cause) {
+      setAttachmentError(
+        cause instanceof Error
+          ? cause.message
+          : "添付容量を確認できませんでした。",
+      );
+    } finally {
+      attachmentBusyRef.current = false;
+      setIsCheckingAttachments(false);
+    }
+  };
+
   const handleClipboardPaste = async (
     event: Pick<
       ClipboardEvent,
@@ -269,7 +292,7 @@ export default function CreateMemoForm({
       shareIntake ||
       createdMemoId ||
       isLoading ||
-      clipboardPasteBusyRef.current ||
+      attachmentBusyRef.current ||
       !shouldCaptureClipboardPaste(event, contentRef.current)
     )
       return;
@@ -278,61 +301,7 @@ export default function CreateMemoForm({
     if (selected.length === 0 || !hasSupportedClipboardMedia(selected)) return;
 
     event.preventDefault();
-    clipboardPasteBusyRef.current = true;
-    setAttachmentError(undefined);
-    setAttachmentStatus(undefined);
-    setIsCheckingAttachments(true);
-    try {
-      const quota = await fetchAttachmentQuota();
-      const maxFiles = Math.min(
-        quota.maxFilesPerMemo,
-        MAX_ATTACHMENTS_PER_MEMO,
-      );
-      const currentBytes = files.reduce(
-        (total, pending) => total + pending.file.size,
-        0,
-      );
-      const selection = selectClipboardMedia(selected, {
-        currentCount: files.length,
-        currentBytes,
-        maxFiles,
-        maxFileBytes: Math.min(quota.maxFileBytes, MAX_ATTACHMENT_BYTES),
-        availableBytes: quota.remaining,
-      });
-      const pending: PendingAttachment[] = [];
-      const dimensionFailures: ClipboardRejection[] = [];
-      for (const file of selection.accepted) {
-        try {
-          pending.push({
-            id: crypto.randomUUID(),
-            ...(await prepareAttachmentUpload(file)),
-          });
-        } catch {
-          dimensionFailures.push({ file, reason: "dimensions" });
-        }
-      }
-      const rejected = [...selection.rejected, ...dimensionFailures];
-      setFiles((current) => [...current, ...pending]);
-      const details = formatClipboardRejections(rejected);
-      setAttachmentStatus(
-        pending.length > 0
-          ? `${pending.length}件のメディアを追加しました。${
-              details ? `（${details}）` : ""
-            }`
-          : `貼り付けたメディアを追加できませんでした。${
-              details ? `（${details}）` : ""
-            }`,
-      );
-    } catch (cause) {
-      setAttachmentError(
-        cause instanceof Error
-          ? cause.message
-          : "添付容量を確認できませんでした。",
-      );
-    } finally {
-      clipboardPasteBusyRef.current = false;
-      setIsCheckingAttachments(false);
-    }
+    await addFiles(selected, "clipboard");
   };
 
   clipboardPasteHandlerRef.current = handleClipboardPaste;
@@ -352,65 +321,7 @@ export default function CreateMemoForm({
     const input = event.currentTarget as HTMLInputElement;
     const selected = Array.from(input.files ?? []);
     input.value = "";
-    setAttachmentError(undefined);
-    setAttachmentStatus(undefined);
-    if (selected.length === 0) return;
-
-    setIsCheckingAttachments(true);
-    try {
-      const quota = await fetchAttachmentQuota();
-      const maxFiles = Math.min(
-        quota.maxFilesPerMemo,
-        MAX_ATTACHMENTS_PER_MEMO,
-      );
-      if (files.length + selected.length > maxFiles) {
-        setAttachmentError(`添付できるファイルは${maxFiles}件までです。`);
-        return;
-      }
-      const tooLarge = selected.find(
-        (file) =>
-          file.size > Math.min(quota.maxFileBytes, MAX_ATTACHMENT_BYTES),
-      );
-      if (tooLarge) {
-        setAttachmentError(
-          `「${tooLarge.name}」は1ファイル25 MiBを超えています。`,
-        );
-        return;
-      }
-      const totalBytes =
-        files.reduce((total, pending) => total + pending.file.size, 0) +
-        selected.reduce((total, file) => total + file.size, 0);
-      if (quota.remaining !== null && totalBytes > quota.remaining) {
-        setAttachmentError(
-          "選択したファイルの合計が残りの添付容量を超えています。",
-        );
-        return;
-      }
-      const pending: PendingAttachment[] = [];
-      for (const file of selected) {
-        try {
-          pending.push({
-            id: crypto.randomUUID(),
-            ...(await prepareAttachmentUpload(file)),
-          });
-        } catch (cause) {
-          throw new Error(
-            `「${file.name}」の寸法を取得できませんでした。${
-              cause instanceof Error ? ` ${cause.message}` : ""
-            }`,
-          );
-        }
-      }
-      setFiles((current) => [...current, ...pending]);
-    } catch (cause) {
-      setAttachmentError(
-        cause instanceof Error
-          ? cause.message
-          : "添付容量を確認できませんでした。",
-      );
-    } finally {
-      setIsCheckingAttachments(false);
-    }
+    if (selected.length) await addFiles(selected, "picker");
   };
 
   const removeFile = (id: string) => {
@@ -424,24 +335,13 @@ export default function CreateMemoForm({
     const failed: PendingAttachment[] = [];
     let succeeded = 0;
     for (const item of pending) {
-      try {
-        const response = await fetch(`/api/memos/${memoId}/attachments`, {
-          method: "POST",
-          headers: { Accept: "application/json" },
-          body: getAttachmentUploadBody(item),
-        });
-        if (!response.ok) {
-          failed.push(item);
-          continue;
-        }
-        const payload = (await response.json()) as {
-          quota?: AttachmentQuota | null;
-        };
-        if (payload.quota) setAttachmentQuota(payload.quota);
-        succeeded += 1;
-      } catch {
+      const result = await uploadMemoAttachment(memoId, item);
+      if (result.kind !== "saved") {
         failed.push(item);
+        continue;
       }
+      if (result.quota) setAttachmentQuota(result.quota);
+      succeeded++;
     }
     setFiles(failed);
     return { failed, succeeded };
