@@ -57,38 +57,40 @@ describe("HTMLレスポンスのセキュリティヘッダー", () => {
 
 const mutationApp = new Hono();
 mutationApp.use("*", sameOriginMutationProtection);
-mutationApp.post("/api/memos", (c) => c.json({ ok: true }));
+mutationApp.all("/api/memos", (c) => c.json({ ok: true }));
 mutationApp.post("/settings", (c) => c.text("ok"));
 mutationApp.post("/api/auth/callback", (c) => c.text("auth"));
 mutationApp.post("/api/authentication", (c) => c.text("not auth"));
 mutationApp.post("/share", (c) => c.text("share"));
 
 describe("状態変更リクエストのOrigin検査", () => {
-  it("同一Originの状態変更を許可する", async () => {
-    const response = await mutationApp.request(
-      "https://example.com/api/memos",
-      {
-        method: "POST",
-        headers: { Origin: "https://example.com" },
-      },
-    );
-
-    expect(response.status).toBe(200);
-  });
-
-  it.each([undefined, "https://attacker.example"])(
-    "Originが%sの場合はAPIをJSONで拒否する",
-    async (origin) => {
-      const headers = origin ? { Origin: origin } : undefined;
+  describe.each(["POST", "PUT", "PATCH", "DELETE"])("%s", (method) => {
+    it("同一Originの状態変更を許可する", async () => {
       const response = await mutationApp.request(
         "https://example.com/api/memos",
-        { method: "POST", headers },
+        {
+          method,
+          headers: { Origin: "https://example.com" },
+        },
       );
 
-      expect(response.status).toBe(403);
-      expect(await response.json()).toMatchObject({ code: "INVALID_ORIGIN" });
-    },
-  );
+      expect(response.status).toBe(200);
+    });
+
+    it.each([undefined, "https://attacker.example"])(
+      "Originが%sの場合はAPIをJSONで拒否する",
+      async (origin) => {
+        const headers = origin ? { Origin: origin } : undefined;
+        const response = await mutationApp.request(
+          "https://example.com/api/memos",
+          { method, headers },
+        );
+
+        expect(response.status).toBe(403);
+        expect(await response.json()).toMatchObject({ code: "INVALID_ORIGIN" });
+      },
+    );
+  });
 
   it("通常フォームはテキストの403を返す", async () => {
     const response = await mutationApp.request("https://example.com/settings", {

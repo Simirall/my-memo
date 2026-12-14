@@ -101,6 +101,74 @@ test.afterEach(async ({ server }, testInfo) => {
 
 test.setTimeout(60_000);
 
+test("管理者を降格すると既存セッションでも管理画面と権限変更APIを利用できない", async ({
+  appUrl,
+  env,
+  server,
+  ownerCookie,
+  otherCookie,
+}) => {
+  const db = env.MY_MEMO_D1;
+  await db
+    .prepare("UPDATE user SET role = 'admin' WHERE id IN ('owner','other')")
+    .run();
+  const headers = { Cookie: `better-auth.session_token=${ownerCookie}` };
+  const changeRole = (cookie: string, role: string) =>
+    server.fetch("/api/admin/users/owner", {
+      method: "POST",
+      headers: {
+        Cookie: `better-auth.session_token=${cookie}`,
+        Origin: appUrl,
+      },
+      body: new URLSearchParams({ role, planId: "free" }),
+    });
+
+  const allowed = await server.fetch("/admin/users", { headers });
+  expect(allowed.status).toBe(200);
+  expect(await allowed.text()).toContain("other@example.com");
+  expect((await changeRole(otherCookie, "user")).status).toBe(200);
+
+  const denied = await server.fetch("/admin/users", { headers });
+  expect(denied.status).toBe(403);
+  expect(await denied.text()).not.toContain("other@example.com");
+  const update = await changeRole(ownerCookie, "admin");
+  expect(update.status).toBe(403);
+  expect(await update.json()).toEqual({ code: "FORBIDDEN" });
+  expect(
+    await db.prepare("SELECT role FROM user WHERE id = 'owner'").first(),
+  ).toEqual({ role: "user" });
+});
+
+async function expectLoginRequired(server: TestServer, cookie: string) {
+  for (const [path, status] of [
+    ["/", 307],
+    ["/api/attachments/quota", 302],
+  ] as const) {
+    const response = await server.fetch(path, {
+      headers: { Cookie: cookie },
+      redirect: "manual",
+    });
+    expect(response.status, path).toBe(status);
+    expect(response.headers.get("Location"), path).toBe("/login");
+  }
+}
+
+test("期限切れのセッションではメモ一覧と添付容量APIにアクセスできない", async ({
+  server,
+  env,
+  ownerCookie,
+}) => {
+  const cookie = `better-auth.session_token=${ownerCookie}`;
+  const quota = await server.fetch("/api/attachments/quota", {
+    headers: { Cookie: cookie },
+  });
+  expect(quota.status).toBe(200);
+  await env.MY_MEMO_D1.prepare(
+    "UPDATE session SET expires_at = unixepoch() - 60 WHERE user_id = 'owner'",
+  ).run();
+  await expectLoginRequired(server, cookie);
+});
+
 test("メモ一覧のページ番号を切り替えると先頭に戻る", async ({
   env,
   page,
@@ -976,6 +1044,10 @@ test("GitHub認証で新規・再ログイン・ログアウト・不正stateを
       .getSetCookie()
       .map((value) => value.split(";", 1)[0])
       .join("; ");
+    const quota = await server.fetch("/api/attachments/quota", {
+      headers: { Cookie: sessionCookie },
+    });
+    expect(quota.status).toBe(200);
     const logout = await server.fetch("/api/auth/sign-out", {
       method: "POST",
       headers: {
@@ -994,6 +1066,7 @@ test("GitHub認証で新規・再ログイン・ログアウト・不正stateを
         .first(),
     ).toEqual({ count: 0 });
 
+    await expectLoginRequired(server, sessionCookie);
     const second = await startLogin();
     expect((await finishLogin(second.state, second.cookie)).status).toBe(302);
     expect(

@@ -121,11 +121,7 @@ export const getAuth = (env: Cloudflare.Env) => {
         clientSecret: env.GITHUB_CLIENT_SECRET,
       },
     },
-    session: {
-      cookieCache: {
-        enabled: true,
-        maxAge: 60 * 60 * 24 * 7, // 7 days
-      },
-    },
+    // ログアウトや期限切れを次のリクエストから反映する。
+    session: { cookieCache: { enabled: false } },
   });
 };
