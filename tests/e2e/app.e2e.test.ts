@@ -226,6 +226,18 @@ test("メモ一覧の絞り込み候補がカテゴリーのタブを覆わな�
   expect(categoryReceivesPointer).toBe(true);
   await option.click();
   await expect(page).toHaveURL(`${appUrl}/?type=normal`);
+
+  await test.step("残りの種類に切り替え、絞り込みを解除できる", async () => {
+    for (const [name, path] of [
+      ["リンク付きメモ", "/?type=link"],
+      ["AI要約メモ", "/?type=ai"],
+      ["指定なし", "/"],
+    ]) {
+      await select.click();
+      await select.getByRole("option", { name, exact: true }).click();
+      await expect(page).toHaveURL(`${appUrl}${path}`);
+    }
+  });
 });
 
 test("画面下の添付ファイル絞り込みでも複数の候補を表示して選べる", async ({
@@ -252,13 +264,94 @@ test("画面下の添付ファイル絞り込みでも複数の候補を表示�
   await expect(page).toHaveURL(`${appUrl}/?attachment=without`);
 });
 
+test("カテゴリータブはスクロールできる端に応じて表示を変える", async ({
+  env,
+  page,
+  appUrl,
+}) => {
+  await env.MY_MEMO_D1.prepare(
+    `WITH RECURSIVE tabs(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM tabs WHERE n < 12)
+     INSERT INTO categories (id,user_id,name,sort_order)
+     SELECT 'tab-' || n, 'owner', '長いカテゴリー名 ' || n, n FROM tabs`,
+  ).run();
+  await page.goto(appUrl);
+  const tabs = page.getByRole("navigation", { name: "メモのカテゴリー" });
+  const paintedEdges = async () => {
+    // 縞模様を下地にして、端で色の差が小さくなるかを測る。
+    const screenshot = await tabs.screenshot({
+      scale: "css",
+      style: `
+        [aria-label="メモのカテゴリー"] {
+          background: repeating-linear-gradient(black 0 4px, white 4px 8px) !important;
+        }
+      `,
+    });
+    return page.evaluate(async (png) => {
+      const bytes = Uint8Array.from(atob(png), (char) => char.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes]));
+      const { width, height } = bitmap;
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("端の表示を読み取れません。");
+      context.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      const contrast = (x: number) => {
+        const pixels = context.getImageData(x, 0, 1, height).data;
+        const lightness = Array.from(
+          { length: height },
+          (_, y) => pixels[y * 4],
+        );
+        lightness.sort((a, b) => a - b);
+        return (
+          lightness[Math.floor(height * 0.75)] -
+          lightness[Math.floor(height * 0.25)]
+        );
+      };
+      const center = contrast(Math.floor(width / 2));
+      if (center < 192)
+        throw new Error("タブ中央の測定用背景が表示されていません。");
+      return {
+        left: contrast(2) < center - 32,
+        right: contrast(width - 3) < center - 32,
+      };
+    }, screenshot.toString("base64"));
+  };
+  const scrollTo = (fraction: number) =>
+    tabs.evaluate(async (element, fraction) => {
+      element.scrollTo({
+        left: (element.scrollWidth - element.clientWidth) * fraction,
+        behavior: "instant",
+      });
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      );
+    }, fraction);
+  await expect
+    .poll(() =>
+      tabs.evaluate((element) => element.scrollWidth - element.clientWidth),
+    )
+    .toBeGreaterThan(0);
+  await scrollTo(0);
+  await expect.poll(paintedEdges).toEqual({ left: false, right: true });
+
+  await scrollTo(0.5);
+  await expect.poll(paintedEdges).toEqual({ left: true, right: true });
+
+  await scrollTo(1);
+  await expect.poll(paintedEdges).toEqual({ left: true, right: false });
+});
+
 test("SSRとRSCの所有者分離を維持し、nonce付きCSPで内部遷移できる", async ({
+  browser,
   env,
   page,
   server,
   appUrl,
   ownerCookie,
   otherCookie,
+  isMobile,
 }) => {
   await env.MY_MEMO_D1.batch([
     env.MY_MEMO_D1.prepare(
@@ -271,39 +364,79 @@ test("SSRとRSCの所有者分離を維持し、nonce付きCSPで内部遷移で
   const cookie = (token: string) => ({
     Cookie: `better-auth.session_token=${token}`,
   });
-  const anonymous = await server.fetch("/", { redirect: "manual" });
-  expect(anonymous.status).toBe(307);
-  expect(anonymous.headers.get("Location")).toBe("/login");
-  const denied = await server.fetch("/admin/users", {
-    headers: cookie(ownerCookie),
-  });
-  expect(denied.status).toBe(403);
-  const deniedBody = await denied.text();
-  expect(deniedBody).toContain("このページを表示する権限がありません。");
-  expect(deniedBody).not.toContain("owner@example.com");
-  await env.MY_MEMO_D1.prepare(
-    "UPDATE user SET role = 'admin' WHERE id = 'other'",
-  ).run();
-  const allowed = await server.fetch("/admin/users", {
-    headers: cookie(otherCookie),
-  });
-  expect(allowed.status).toBe(200);
-  expect(await allowed.text()).toContain("owner@example.com");
-  const inaccessibleMemo = await server.fetch("/memos/other-ssr/edit", {
-    headers: cookie(ownerCookie),
-  });
-  expect(inaccessibleMemo.status).toBe(404);
-  expect(await inaccessibleMemo.text()).toContain("ページが見つかりません");
-  const response = await server.fetch("/", { headers: cookie(ownerCookie) });
-  const html = await response.text();
-  expect(html).toContain("サーバーで描画する本文");
-  expect(html).not.toContain("別所有者の本文");
-  const nonce = response.headers
-    .get("Content-Security-Policy")
-    ?.match(/'nonce-([^']+)'/)?.[1];
-  expect(nonce).toBeTruthy();
-  expect(html).toContain(`nonce="${nonce}"`);
-  expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+  if (!isMobile) {
+    const anonymous = await server.fetch("/", { redirect: "manual" });
+    expect(anonymous.status).toBe(307);
+    expect(anonymous.headers.get("Location")).toBe("/login");
+    const denied = await server.fetch("/admin/users", {
+      headers: cookie(ownerCookie),
+    });
+    expect(denied.status).toBe(403);
+    const deniedBody = await denied.text();
+    expect(deniedBody).toContain("このページを表示する権限がありません。");
+    expect(deniedBody).not.toContain("owner@example.com");
+    await env.MY_MEMO_D1.prepare(
+      "UPDATE user SET role = 'admin' WHERE id = 'other'",
+    ).run();
+    const allowed = await server.fetch("/admin/users", {
+      headers: cookie(otherCookie),
+    });
+    expect(allowed.status).toBe(200);
+    expect(await allowed.text()).toContain("owner@example.com");
+    const inaccessibleMemo = await server.fetch("/memos/other-ssr/edit", {
+      headers: cookie(ownerCookie),
+    });
+    expect(inaccessibleMemo.status).toBe(404);
+    expect(await inaccessibleMemo.text()).toContain("ページが見つかりません");
+    const response = await server.fetch("/", { headers: cookie(ownerCookie) });
+    const html = await response.text();
+    expect(html).toContain("サーバーで描画する本文");
+    expect(html).not.toContain("別所有者の本文");
+    const nonce = response.headers
+      .get("Content-Security-Policy")
+      ?.match(/'nonce-([^']+)'/)?.[1];
+    expect(nonce).toBeTruthy();
+    expect(html).toContain(`nonce="${nonce}"`);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+
+    await test.step("JavaScriptが無効な場合は案内だけを表示する", async () => {
+      const context = await browser.newContext({
+        javaScriptEnabled: false,
+        storageState: await page.context().storageState(),
+      });
+      try {
+        const withoutScripts = await context.newPage();
+        await withoutScripts.goto(appUrl);
+        await expect(
+          withoutScripts
+            .getByRole("alert")
+            .filter({ hasText: "JavaScript が必要" }),
+        ).toBeVisible();
+        const memo = withoutScripts.getByText("サーバーで描画する本文", {
+          exact: true,
+        });
+        await expect(memo).toHaveCount(1);
+        await expect(memo).toBeHidden();
+      } finally {
+        await context.close();
+      }
+    });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.addInitScript(() => {
+      localStorage.setItem("my-memo.theme", "dark");
+      const observeTheme = () => {
+        if (
+          document.documentElement &&
+          getComputedStyle(document.documentElement).colorScheme === "dark"
+        ) {
+          Reflect.set(window, "savedThemeAppliedAt", performance.now());
+          return;
+        }
+        requestAnimationFrame(observeTheme);
+      };
+      requestAnimationFrame(observeTheme);
+    });
+  }
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await page.addInitScript(() => {
@@ -319,6 +452,31 @@ test("SSRとRSCの所有者分離を維持し、nonce付きCSPで内部遷移で
       rscRequests.push(res.url());
   });
   await page.goto(`${appUrl}/`);
+  if (!isMobile) {
+    await expect(page.getByText("JavaScript が必要")).toBeHidden();
+    await test.step("保存済みテーマを最初の描画までに適用する", async () => {
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const appliedAt = Reflect.get(window, "savedThemeAppliedAt");
+            const firstPaint = performance.getEntriesByName("first-paint")[0];
+            return (
+              typeof appliedAt === "number" &&
+              firstPaint !== undefined &&
+              appliedAt <= firstPaint.startTime
+            );
+          }),
+        )
+        .toBe(true);
+    });
+    await test.step("Service Workerが登録され、このページを制御する", async () => {
+      await expect
+        .poll(() =>
+          page.evaluate(() => navigator.serviceWorker.controller !== null),
+        )
+        .toBe(true);
+    });
+  }
   await expect(
     page.getByRole("heading", { name: "所有者だけのメモ" }),
   ).toBeVisible();
@@ -362,30 +520,32 @@ test("SSRとRSCの所有者分離を維持し、nonce付きCSPで内部遷移で
   expect(rsc).toBeTruthy();
   const rscPath =
     new URL(rsc as string).pathname + new URL(rsc as string).search;
-  const ownerRsc = await server.fetch(rscPath, {
-    headers: cookie(ownerCookie),
-  });
-  expect(ownerRsc.headers.get("Cache-Control")).toBe("private, no-store");
-  expect(await ownerRsc.text()).toContain("所有者だけのメモ");
-  for (const headers of [cookie(otherCookie), {}]) {
-    const result = await server.fetch(rscPath, { headers });
-    expect(await result.text()).not.toContain("所有者だけのメモ");
+  if (!isMobile) {
+    const ownerRsc = await server.fetch(rscPath, {
+      headers: cookie(ownerCookie),
+    });
+    expect(ownerRsc.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(await ownerRsc.text()).toContain("所有者だけのメモ");
+    for (const headers of [cookie(otherCookie), {}]) {
+      const result = await server.fetch(rscPath, { headers });
+      expect(await result.text()).not.toContain("所有者だけのメモ");
+    }
+    await Promise.all(
+      Array.from({ length: 6 }, async (_, index) => {
+        const owner = index % 2 === 0;
+        const result = await server.fetch("/", {
+          headers: cookie(owner ? ownerCookie : otherCookie),
+        });
+        const body = await result.text();
+        expect(body).toContain(
+          owner ? "サーバーで描画する本文" : "別所有者の本文",
+        );
+        expect(body).not.toContain(
+          owner ? "別所有者の本文" : "サーバーで描画する本文",
+        );
+      }),
+    );
   }
-  await Promise.all(
-    Array.from({ length: 6 }, async (_, index) => {
-      const owner = index % 2 === 0;
-      const result = await server.fetch("/", {
-        headers: cookie(owner ? ownerCookie : otherCookie),
-      });
-      const body = await result.text();
-      expect(body).toContain(
-        owner ? "サーバーで描画する本文" : "別所有者の本文",
-      );
-      expect(body).not.toContain(
-        owner ? "別所有者の本文" : "サーバーで描画する本文",
-      );
-    }),
-  );
   await page.getByRole("link", { name: "My Memo", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "所有者だけのメモ" }),
@@ -506,6 +666,7 @@ test("退会処理中の画面制限はHTTPとRSC遷移の両方で適用する"
   server,
   appUrl,
   ownerCookie,
+  isMobile,
 }) => {
   await env.MY_MEMO_D1.prepare(
     "INSERT INTO memos (id,user_id,title,content) VALUES ('deleting-memo','owner','退会制限の対象','本文')",
@@ -517,12 +678,14 @@ test("退会処理中の画面制限はHTTPとRSC遷移の両方で適用する"
   await env.MY_MEMO_D1.prepare(
     "INSERT INTO account_deletion_requests (id,user_id,receipt_hash,status) VALUES ('deleting','owner','receipt-hash','failed')",
   ).run();
-  const response = await server.fetch("/", {
-    headers: { Cookie: `better-auth.session_token=${ownerCookie}` },
-    redirect: "manual",
-  });
-  expect(response.status).toBe(307);
-  expect(response.headers.get("Location")).toBe("/settings/account");
+  if (!isMobile) {
+    const response = await server.fetch("/", {
+      headers: { Cookie: `better-auth.session_token=${ownerCookie}` },
+      redirect: "manual",
+    });
+    expect(response.status).toBe(307);
+    expect(response.headers.get("Location")).toBe("/settings/account");
+  }
   await page.getByRole("link", { name: "編集", exact: true }).click();
   await expect(page).toHaveURL(`${appUrl}/settings/account`);
   await expect(

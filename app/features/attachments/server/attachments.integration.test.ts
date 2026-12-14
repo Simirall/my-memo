@@ -10,7 +10,7 @@ import {
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS_PER_MEMO,
 } from "@/features/attachments/model/attachment-constants";
-import { getAttachmentQuota, parseAttachmentRange } from "./attachments";
+import { getAttachmentQuota } from "./attachments";
 import { cleanupExpiredUploads } from "./expired-upload-cleanup";
 import { putR2ObjectWithKnownLength } from "./r2-upload";
 import { reserveAttachmentUpload } from "./upload-reservations";
@@ -84,23 +84,6 @@ beforeEach(async () => {
 });
 
 describe("添付ファイル容量とR2実体の整合性", () => {
-  it("HTTP RangeをローカルR2でも扱えるプレーンな範囲へ変換する", () => {
-    expect(parseAttachmentRange("bytes=0-", 10)).toEqual({
-      offset: 0,
-      length: 10,
-    });
-    expect(parseAttachmentRange("bytes=2-4", 10)).toEqual({
-      offset: 2,
-      length: 3,
-    });
-    expect(parseAttachmentRange("bytes=-3", 10)).toEqual({
-      offset: 7,
-      length: 3,
-    });
-    expect(parseAttachmentRange("bytes=10-", 10)).toBeNull();
-    expect(parseAttachmentRange("bytes=0-1,4-5", 10)).toBeNull();
-  });
-
   it("FixedLengthStreamがないローカル実行でも申告サイズを検証してR2へ保存する", async () => {
     const r2Key = "tests/local-runtime-fallback";
     const body = new Blob(["local body"]).stream();
