@@ -6,7 +6,7 @@ allowBuilds:
 minimumReleaseAge: 4320
 minimumReleaseAgeStrict: true
 catalog:
-  hono: ^5.0.1
+  hono: ^5.0.3
 overrides:
   # worker.route() で同じ Hono 型を使う。Waku が Hono 5 に対応したら削除する。
   "waku@1.0.0-rc.6>hono": "catalog:"
