@@ -11,11 +11,7 @@ import { AppLink } from "@/components/app-link";
 import { PhosphorIcon } from "@/components/phosphor-icon";
 
 export type SettingsSection =
-  | "account"
-  | "plan"
-  | "categories"
-  | "tags"
-  | "files";
+  "account" | "plan" | "categories" | "tags" | "files";
 
 const settingsItems: ReadonlyArray<{
   href: string;

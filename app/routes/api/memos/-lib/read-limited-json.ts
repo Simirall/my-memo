@@ -1,8 +1,7 @@
 export const MAX_MEMO_UPDATE_JSON_BYTES = 64 * 1024;
 
 export type LimitedJsonResult =
-  | { ok: true; value: unknown }
-  | { ok: false; reason: "invalid" | "too_large" };
+  { ok: true; value: unknown } | { ok: false; reason: "invalid" | "too_large" };
 
 export async function readLimitedJson(
   request: Request,

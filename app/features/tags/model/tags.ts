@@ -12,8 +12,7 @@ export type TagSuggestions = {
 };
 
 export type TagNamesResult =
-  | { ok: true; names: string[] }
-  | { ok: false; message: string };
+  { ok: true; names: string[] } | { ok: false; message: string };
 
 export function normalizeTagNames(input: readonly string[]): TagNamesResult {
   const names: string[] = [];

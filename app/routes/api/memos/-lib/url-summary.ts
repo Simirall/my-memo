@@ -7,8 +7,7 @@ export type UrlSummaryFailure = {
 };
 
 export type UrlSummaryResult =
-  | { ok: true; warning?: string }
-  | { ok: false; failure: UrlSummaryFailure };
+  { ok: true; warning?: string } | { ok: false; failure: UrlSummaryFailure };
 
 export type SummaryStreamPayload = {
   message?: string;

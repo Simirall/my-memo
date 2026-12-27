@@ -10,11 +10,7 @@ import {
 } from "./attachment-upload-client";
 
 type AttachmentRejectionReason =
-  | "unsupported"
-  | "file-size"
-  | "file-count"
-  | "quota"
-  | "dimensions";
+  "unsupported" | "file-size" | "file-count" | "quota" | "dimensions";
 
 type AttachmentRejection = {
   file: File;
