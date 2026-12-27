@@ -10,11 +10,7 @@ const BROWSER_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 export type PublicHtmlFetchErrorCode =
-  | "invalid_url"
-  | "redirect"
-  | "response"
-  | "content_type"
-  | "too_large";
+  "invalid_url" | "redirect" | "response" | "content_type" | "too_large";
 
 export class PublicHtmlFetchError extends Error {
   constructor(

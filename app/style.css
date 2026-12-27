@@ -36,7 +36,10 @@
 @utility memo-card-grid {
   display: grid;
   grid-template-rows: auto auto;
-  grid-template-rows: subgrid;
+
+  @supports (grid-template-rows: subgrid) {
+    grid-template-rows: subgrid;
+  }
 }
 
 @utility memo-card-grid-row {
