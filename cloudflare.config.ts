@@ -18,6 +18,14 @@ export default {
       }),
       MY_MEMO_FILES: bindings.r2({ name: "my-memo-r2" }),
       AI: bindings.ai(),
+      AI_SUMMARY_LIMITER: bindings.rateLimit({
+        namespace: "1001",
+        simple: { limit: 10, period: 60 },
+      }),
+      AI_SUGGESTION_LIMITER: bindings.rateLimit({
+        namespace: "1002",
+        simple: { limit: 30, period: 60 },
+      }),
       BETTER_AUTH_URL: bindings.secret(),
       BETTER_AUTH_SECRET: bindings.secret(),
       GITHUB_CLIENT_ID: bindings.secret(),

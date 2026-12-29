@@ -21,6 +21,7 @@ import {
 } from "@/features/memos/classification/ai-suggestion";
 import { memoSchema } from "@/features/memos/schema/memo-schema";
 import { memosTable } from "@/schema";
+import { checkAiRateLimit } from "../-lib/ai-rate-limit";
 import { decodeHtmlEntities } from "../-lib/decode-html-entities";
 import {
   generateUrlSummary,
@@ -63,6 +64,9 @@ summaryRoute.post("/:id/regenerate-summary", async (c) => {
   if (memo.isAiSummary !== 1 || !url) {
     return c.json({ message: "再要約できるAI要約メモではありません。" }, 409);
   }
+
+  const limited = await checkAiRateLimit(c, user.id, "summary");
+  if (limited) return limited;
 
   return withAiQuota(c.env.MY_MEMO_D1, user.id, async (reserve) => {
     const summaryQuota = await reserve("summary");
@@ -121,6 +125,9 @@ summaryRoute.post("/url", zValidator("form", memoSchema.url), async (c) => {
 
   const validated = c.req.valid("form");
   const url = validated.url;
+
+  const limited = await checkAiRateLimit(c, user.id, "summary");
+  if (limited) return limited;
 
   return streamSSE(c, async (stream) => {
     const writeEvent: SummaryStreamEventWriter = (event, payload) =>
@@ -199,7 +206,13 @@ summaryRoute.post("/url", zValidator("form", memoSchema.url), async (c) => {
           let tags = validated.tags;
           let classificationWarning: string | undefined;
           let successfulClassification: AiReservation | null = null;
-          if (validated.classificationMode === "ai") {
+          if (
+            validated.classificationMode === "ai" &&
+            !(await c.env.AI_SUGGESTION_LIMITER.limit({ key: user.id })).success
+          ) {
+            classificationWarning =
+              "AIサジェストのリクエストが集中しているため、自動分類を省略しました。";
+          } else if (validated.classificationMode === "ai") {
             await writeEvent("status", {
               message: "カテゴリーとタグを判断しています…",
             });

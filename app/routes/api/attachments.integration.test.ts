@@ -59,7 +59,7 @@ function aiSummaryEnv(
 ) {
   const encoder = new TextEncoder();
   return {
-    MY_MEMO_D1: env.MY_MEMO_D1,
+    ...env,
     MY_MEMO_FILES: env.MY_MEMO_FILES,
     AI: {
       toMarkdown: vi
@@ -349,7 +349,7 @@ describe("JavaScript必須のメモAPI", () => {
       ),
     );
     const testEnv = {
-      MY_MEMO_D1: env.MY_MEMO_D1,
+      ...env,
       MY_MEMO_FILES: env.MY_MEMO_FILES,
       AI: {
         toMarkdown: vi.fn().mockResolvedValue([{ format: "error" }]),
@@ -405,7 +405,7 @@ describe("JavaScript必須のメモAPI", () => {
       vi.stubGlobal("fetch", fetchMock);
       const encoder = new TextEncoder();
       const testEnv = {
-        MY_MEMO_D1: env.MY_MEMO_D1,
+        ...env,
         MY_MEMO_FILES: env.MY_MEMO_FILES,
         AI: {
           toMarkdown: vi
@@ -454,6 +454,49 @@ describe("JavaScript必須のメモAPI", () => {
     },
   );
 
+  it("URL要約と再生成は同じ制限を使い、超過時はストリーム開始前に拒否する", async () => {
+    const id = "summary-limited";
+    await addUser(id);
+    await addMemo("limited-memo", id);
+    await run(
+      "UPDATE memos SET url = ?, is_ai_summary = 1 WHERE id = ?",
+      "https://example.com/article",
+      "limited-memo",
+    );
+    for (let i = 0; i < 10; i++)
+      await env.AI_SUMMARY_LIMITER.limit({ key: id });
+    const app = appForUser(id);
+    for (const req of [
+      new Request("https://example.test/api/memos/url", {
+        method: "POST",
+        headers: { Accept: "text/event-stream" },
+        body: new URLSearchParams({
+          url: "https://example.com/article",
+          tags: "",
+          classificationMode: "ai",
+        }),
+      }),
+      new Request(
+        "https://example.test/api/memos/limited-memo/regenerate-summary",
+        { method: "POST" },
+      ),
+    ]) {
+      const res = await app.fetch(req, env);
+      expect(res.status).toBe(429);
+      expect(res.headers.get("Retry-After")).toBe("60");
+      expect(await res.json()).toMatchObject({
+        message: expect.stringContaining("1分後"),
+      });
+    }
+    expect(
+      await db
+        .prepare(
+          "SELECT used FROM usage_counters WHERE user_id = ? AND metric = 'ai_summary.monthly'",
+        )
+        .bind(id)
+        .first(),
+    ).toBeNull();
+  });
   it("AI要約を再生成して本文だけを更新し月次利用回数を1消費する", async () => {
     await addUser("regenerate-owner");
     await addMemo("regenerate-memo", "regenerate-owner");

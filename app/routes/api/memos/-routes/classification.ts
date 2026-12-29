@@ -12,6 +12,7 @@ import {
   NoClassificationCandidatesError,
   suggestMemoClassification,
 } from "@/features/memos/classification/ai-suggestion";
+import { checkAiRateLimit } from "../-lib/ai-rate-limit";
 
 const route = new Hono<{ Bindings: CloudflareBindings }>();
 
@@ -25,6 +26,9 @@ route.post(
     if (!input.title.trim() && !input.content.trim()) {
       return c.json({ message: "タイトルまたは本文を入力してください。" }, 400);
     }
+
+    const limited = await checkAiRateLimit(c, user.id, "suggestion");
+    if (limited) return limited;
 
     return withAiQuota(c.env.MY_MEMO_D1, user.id, async (reserve) => {
       const suggestionQuota = await reserve("suggestion");
