@@ -71,6 +71,25 @@ afterEach(() => {
 });
 
 describe("メモ分類サジェスト", () => {
+  it("分類の連続実行をユーザーごとに制限し、月間枠を予約しない", async () => {
+    const id = "limited-user";
+    await addUser(id);
+    for (let i = 0; i < 30; i++)
+      await env.AI_SUGGESTION_LIMITER.limit({ key: id });
+    const response = await appFor(id).fetch(request(), env);
+    expect(response.status).toBe(429);
+    expect(response.headers.get("Retry-After")).toBe("60");
+    expect(await response.text()).toContain("1分後");
+    expect(
+      await db
+        .prepare("SELECT used FROM usage_counters WHERE user_id = ?")
+        .bind(id)
+        .first(),
+    ).toBeNull();
+    expect(
+      (await env.AI_SUGGESTION_LIMITER.limit({ key: "another-user" })).success,
+    ).toBe(true);
+  });
   it.each(["work", null])(
     "タグ上限時はタグを評価せずカテゴリー%sだけを判断する",
     async (currentCategoryId) => {
@@ -564,80 +583,96 @@ describe("メモ分類サジェスト", () => {
     },
   );
 
-  it("URL要約はClef 2失敗時も分類前の値で保存する", async () => {
-    await addUser("summary-owner");
-    await run(
-      "INSERT INTO categories (id, user_id, name) VALUES ('summary-category', 'summary-owner', '記事')",
-    );
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        new Response("<html><body>記事本文</body></html>", {
-          headers: { "content-type": "text/html; charset=utf-8" },
-        }),
-      ),
-    );
-    const runAi = vi.fn();
-    const aiResponses = vi
-      .when(runAi, { onUnmatched: "throw" })
-      .calledWith("@cf/google/gemma-4-26b-a4b-it", expect.anything())
-      .thenResolveOnce(new Response('data: {"response":"要約本文"}\n\n').body)
-      .calledWith("@cf/cloudflare/clef-2", expect.anything())
-      .thenRejectOnce(new Error("unavailable"));
-    const testEnv = {
-      ...env,
-      AI: {
-        toMarkdown: vi
-          .fn()
-          .mockResolvedValue([
-            { format: "markdown", data: "title: 記事\n本文" },
-          ]),
-        run: runAi,
-      },
-    } as unknown as CloudflareBindings;
-
-    const response = await appFor("summary-owner").fetch(
-      new Request("https://example.test/api/memos/url", {
-        method: "POST",
-        headers: {
-          Accept: "text/event-stream",
-          "Content-Type": "application/x-www-form-urlencoded",
+  it.each(["失敗", "制限"])(
+    "URL要約は分類%s時も分類前の値で保存する",
+    async (reason) => {
+      const limited = reason === "制限";
+      if (limited) {
+        for (let i = 0; i < 30; i++)
+          await env.AI_SUGGESTION_LIMITER.limit({ key: "summary-owner" });
+      }
+      await addUser("summary-owner");
+      await run(
+        "INSERT INTO categories (id, user_id, name) VALUES ('summary-category', 'summary-owner', '記事')",
+      );
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(
+          new Response("<html><body>記事本文</body></html>", {
+            headers: { "content-type": "text/html; charset=utf-8" },
+          }),
+        ),
+      );
+      const runAi = vi.fn();
+      const aiResponses = vi
+        .when(runAi, { onUnmatched: "throw" })
+        .calledWith("@cf/google/gemma-4-26b-a4b-it", expect.anything())
+        .thenResolveOnce(
+          new Response('data: {"response":"要約本文"}\n\n').body,
+        );
+      if (!limited)
+        aiResponses
+          .calledWith("@cf/cloudflare/clef-2", expect.anything())
+          .thenRejectOnce(new Error("unavailable"));
+      const testEnv = {
+        ...env,
+        AI: {
+          toMarkdown: vi
+            .fn()
+            .mockResolvedValue([
+              { format: "markdown", data: "title: 記事\n本文" },
+            ]),
+          run: runAi,
         },
-        body: new URLSearchParams({
-          url: "https://example.com/article",
-          tags: "",
-          classificationMode: "ai",
+      } as unknown as CloudflareBindings;
+
+      const response = await appFor("summary-owner").fetch(
+        new Request("https://example.test/api/memos/url", {
+          method: "POST",
+          headers: {
+            Accept: "text/event-stream",
+            "Content-Type": "application/x-www-form-urlencoded",
+          },
+          body: new URLSearchParams({
+            url: "https://example.com/article",
+            tags: "",
+            classificationMode: "ai",
+          }),
         }),
-      }),
-      testEnv,
-    );
-    const body = await response.text();
-    expect(body).toContain("event: complete");
-    expect(body).toContain("AIによるカテゴリー・タグの判断に失敗しました");
-    expect(aiResponses).toHaveBeenExhausted();
-    expect(
-      await db
-        .prepare(
-          "SELECT title, content, category_id FROM memos WHERE user_id = ?",
-        )
-        .bind("summary-owner")
-        .first(),
-    ).toEqual({ title: "記事", content: "要約本文", category_id: null });
-    expect(
-      await db
-        .prepare(
-          "SELECT used FROM usage_counters WHERE user_id = ? AND metric = 'ai_summary.monthly'",
-        )
-        .bind("summary-owner")
-        .first(),
-    ).toEqual({ used: 1 });
-    expect(
-      await db
-        .prepare(
-          "SELECT used FROM usage_counters WHERE user_id = ? AND metric = 'ai_suggestion.monthly'",
-        )
-        .bind("summary-owner")
-        .first(),
-    ).toEqual({ used: 0 });
-  });
+        testEnv,
+      );
+      const body = await response.text();
+      expect(body).toContain("event: complete");
+      expect(body).toContain(
+        limited
+          ? "自動分類を省略しました"
+          : "AIによるカテゴリー・タグの判断に失敗しました",
+      );
+      expect(aiResponses).toHaveBeenExhausted();
+      expect(
+        await db
+          .prepare(
+            "SELECT title, content, category_id FROM memos WHERE user_id = ?",
+          )
+          .bind("summary-owner")
+          .first(),
+      ).toEqual({ title: "記事", content: "要約本文", category_id: null });
+      expect(
+        await db
+          .prepare(
+            "SELECT used FROM usage_counters WHERE user_id = ? AND metric = 'ai_summary.monthly'",
+          )
+          .bind("summary-owner")
+          .first(),
+      ).toEqual({ used: 1 });
+      expect(
+        await db
+          .prepare(
+            "SELECT used FROM usage_counters WHERE user_id = ? AND metric = 'ai_suggestion.monthly'",
+          )
+          .bind("summary-owner")
+          .first(),
+      ).toEqual(limited ? null : { used: 0 });
+    },
+  );
 });

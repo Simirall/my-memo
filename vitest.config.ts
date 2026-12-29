@@ -26,6 +26,16 @@ export default defineConfig({
         compatibilityFlags: ["nodejs_compat"],
         d1Databases: ["MY_MEMO_D1"],
         r2Buckets: ["MY_MEMO_FILES"],
+        ratelimits: {
+          AI_SUMMARY_LIMITER: {
+            namespace_id: "1001",
+            simple: { limit: 10, period: 60 },
+          },
+          AI_SUGGESTION_LIMITER: {
+            namespace_id: "1002",
+            simple: { limit: 30, period: 60 },
+          },
+        },
         bindings: {
           TEST_MIGRATIONS: await readD1Migrations(
             path.join(import.meta.dirname, "migrations"),
